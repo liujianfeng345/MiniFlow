@@ -1,0 +1,13 @@
+[project]
+name = "miniflow"
+version = "0.1.0"
+description = "AFlow is a mini-agent framework simple AI agents."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb>=1.5.5",
+    "fastapi>=0.135.3",
+    "langchain>=1.2.15",
+    "langgraph>=1.1.6",
+    "streamlit>=1.56.0",
+]

@@ -1,0 +1,77 @@
+# MiniFlow 主配置文件
+# 使用环境变量: ${VAR_NAME} 语法
+
+version: 1.0
+
+# LLM 配置
+llm:
+  provider: "deepseek"  # openai, anthropic, deepseek, azure_openai
+  model: "deepseek-chat"
+  api_key: "${DEEPSEEK_API_KEY}"
+  base_url: null  # 可选，用于自定义端点
+  temperature: 0.1
+  max_tokens: 4096
+
+# 沙箱配置
+sandbox:
+  mode: "local"  # local, docker, disabled
+  workspace_root: "./workspace"
+  # 本地沙箱设置
+  local:
+    timeout_seconds: 30
+    memory_limit_mb: 512
+  # Docker 沙箱设置
+  docker:
+    image: "python:3.12-slim"
+    network_mode: "none"
+    read_only: true
+
+# 工具配置
+tools:
+  enabled:
+    - "file_read"
+    - "file_write"
+    - "bash"
+    - "web_search"
+  # 文件工具配置
+  file:
+    allowed_extensions: [".txt", ".md", ".py", ".json", ".yaml", ".yml"]
+    max_file_size_mb: 10
+  # Bash 工具配置
+  bash:
+    allowed_commands: ["ls", "cat", "echo", "grep", "find", "python", "pip", "mkdir", "cp", "mv"]
+    timeout_seconds: 10
+  # 网页搜索配置
+  web_search:
+    provider: "tavily"  # tavily, duckduckgo
+    api_key: "${TAVILY_API_KEY}"
+    max_results: 5
+
+# 记忆配置
+memory:
+  enabled: true
+  provider: "chromadb"
+  collection_name: "miniflow_memory"
+  embedding_model: "text-embedding-3-small"
+  top_k: 5
+
+# 技能配置
+skills:
+  enabled: true
+  skills_dir: "./skills"
+  auto_load: true
+
+# API 配置
+api:
+  host: "0.0.0.0"
+  port: 8000
+  cors_origins: ["http://localhost:8501"]
+  auth:
+    enabled: false
+    token: "${API_TOKEN}"
+
+# 日志配置
+logging:
+  level: "INFO"
+  format: "json"
+  file: "./logs/miniflow.log"

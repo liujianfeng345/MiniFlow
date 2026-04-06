@@ -124,10 +124,17 @@
 
 - 从下一阶段选取 1~2 个具体任务，并说明预期目标。
 
+### 5.4 更新启动项目的 README.md
+
+- [ ] 更新 `README.md`，包含项目介绍、安装依赖、运行项目、访问前端等说明。
+
+### 5.6 更新项目进度文档 PROGRESS.md
+
 ## 6. 参考文档
 
 - `mini-flow.md` – 详细架构与设计
 - `deer-flow.md` – 参考实现（借鉴但需简化）
+- `PROGRESS.md` – 项目进度
 - LangGraph 官方文档：https://langchain-ai.github.io/langgraph/
 - FastAPI 流式响应：https://fastapi.tiangolo.com/advanced/custom-response/#streamingresponse
 - ChromaDB 最佳实践：https://docs.trychroma.com/guides

@@ -1,0 +1,89 @@
+# MiniFlow 项目进度跟踪
+
+> 本文件记录 MiniFlow 项目的开发进度，每次完成任务后更新。
+> 基于 AGENTS.md 中的开发阶段与任务清单。
+
+## 开发阶段与任务（按顺序执行，每周一个阶段）
+
+### 第 1 周：基础骨架
+- [x] 初始化目录结构（`backend/`, `frontend/`, `skills/`, `config.yaml`）
+- [x] 配置 `uv` 虚拟环境，添加依赖（`langchain`, `langgraph`, `fastapi`, `chromadb`, `streamlit`）
+- [x] 编写 `docker-compose.yml`（仅包含后端 + ChromaDB 服务）
+- [x] 创建 `config.yaml` 模板（含 LLM 模型选择、沙箱模式、工具开关）
+- **学习要求**：解释为什么选择 `uv`/`poetry` 而不是 pip + venv？为什么使用 Docker Compose 而非单一容器？配置文件中环境变量解析的常见方式有哪些？
+
+**交付验证**：`python -c "import langgraph; print('ok')"` 无报错，`docker-compose up` 能拉起服务。
+
+**实际完成时间**：2026-04-06  
+**学习笔记**：[第1周学习笔记](docs/learning/week1_basics_2026-04-06.md)
+
+### 第 2 周：核心 Agent 工作流
+- [ ] 定义 `AgentState`（包含 `messages`, `context`, `tools`, `memory`, `sandbox`, `files`, `artifacts`）
+- [ ] 实现 LangGraph 图：`input → agent → tools → output` 循环
+- [ ] 集成 OpenAI / Anthropic / Deepseek 模型（通过 `config.yaml` 选择）
+- [ ] 实现基础工具调用路由（根据 LLM 返回的 tool_calls 执行）
+- **学习要求**：解释 LangGraph 相比于原生 LangChain Agent 的优势？`TypedDict` 状态管理如何保证类型安全？工具调用的循环终止条件设计原理。
+
+**交付验证**：运行 `python -m backend.agents.lead_agent`，能回答 "Hello" 并调用一个 mock 工具。
+
+### 第 3 周：工具与技能系统
+- [ ] 实现三个核心工具：
+  - `FileReadTool` / `FileWriteTool`（限制在沙箱工作区内）
+  - `BashTool`（白名单命令：`ls`, `cat`, `echo`, `grep`, `find`, `python`）
+  - `WebSearchTool`（使用 Tavily 或 DuckDuckGo 免费 API）
+- [ ] 实现技能系统：解析 `skills/*/SKILL.md`（frontmatter + markdown），将技能提示词注入 agent 上下文
+- [ ] 编写示例技能：`research-assistant` 和 `code-analyzer`
+- **学习要求**：为什么工具需要异步接口？白名单命令过滤与黑名单哪种更安全？技能系统的提示词注入与直接编写 system prompt 有何不同？Markdown frontmatter 解析的库选择。
+
+**交付验证**：Agent 能够根据用户请求 "读取 test.txt 并搜索 Python 教程" 依次调用文件工具和搜索工具。
+
+### 第 4 周：记忆与沙箱
+- [ ] 实现 `VectorMemory` 类：使用 ChromaDB 存储对话 embedding，提供 `add()` 和 `search()` 方法
+- [ ] 在 LangGraph 中间件中添加 `MemoryMiddleware`：每次对话后异步存储，每次 agent 调用前检索相关记忆
+- [ ] 实现 `LocalSandbox`：为每个会话/线程创建独立子目录（`workspace/<session_id>/`），所有文件操作和命令执行均 chroot 到该目录
+- [ ] 增加文件上传端点（FastAPI）和沙箱清理机制
+- **学习要求**：为什么选择 ChromaDB 而不是 FAISS 或 Pinecone？向量 embedding 模型的选择依据（`text-embedding-3-small` vs `BGE`）？异步记忆更新如何避免阻塞 agent 响应？本地沙箱的 chroot 与 Docker 模式的安全差异。
+
+**交付验证**：重启 agent 后，问 "我之前让你写了什么文件？"，agent 能通过记忆找回文件名。
+
+### 第 5 周：API 与前端
+- [ ] 实现 FastAPI 路由：`POST /chat`（SSE 流式）、`POST /upload`、`GET /skills`、`GET /memory/<session_id>`
+- [ ] 使用 Streamlit 构建前端：聊天界面、文件上传、技能选择、会话管理
+- [ ] 实现 API 密钥认证（简单 Bearer Token）
+- **学习要求**：为什么要使用 SSE 而不是 WebSocket 进行流式响应？FastAPI 的依赖注入如何用于认证？Streamlit 的 session state 管理机制与 React 状态管理的异同。
+
+**交付验证**：打开 `http://localhost:8501`，上传一个文本文件，然后问 "总结这个文件"，agent 能正确响应。
+
+### 第 6 周：测试、优化与部署
+- [ ] 编写 pytest 单元测试（tools, sandbox, memory, agent_flow）
+- [ ] 性能优化：工具超时、对话摘要中间件
+- [ ] 安全加固：命令黑名单、路径沙箱限制
+- [ ] 编写 `README.md` 和 Docker 生产镜像
+- **学习要求**：pytest fixture 如何模拟外部 API？对话摘要的触发策略（token 计数 vs 消息数量）哪种更优？生产环境 Docker 镜像的多阶段构建优化点。
+
+**交付验证**：`docker-compose -f docker-compose.prod.yml up` 后，外部用户能完整使用所有功能。
+
+## 总体进度统计
+
+- **已完成**: 1/6 周（16.7%）
+- **总任务数**: 24
+- **已完成任务**: 4
+- **待完成任务**: 20
+- **最后更新**: 2026-04-06
+
+## 备注
+
+1. 每次完成任务后，立即更新本文件中的相应 `[ ]` 为 `[x]`
+2. 添加实际完成时间、学习笔记链接和相关验证结果
+3. 更新总体进度统计
+4. 重大变更或问题记录在下方
+
+---
+
+### 变更记录
+
+- **2026-04-06**: 创建进度跟踪文件，完成第1周所有任务
+  - 初始化项目目录结构
+  - 配置 uv 虚拟环境和核心依赖
+  - 编写 docker-compose.yml 和 config.yaml
+  - 创建第1周学习笔记
