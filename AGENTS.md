@@ -134,6 +134,7 @@
 
 - `mini-flow.md` – 详细架构与设计
 - `deer-flow.md` – 参考实现（借鉴但需简化）
+- 本地deer-flow代码仓库路径是: `../deer-flow`, 可以借鉴其实现细节
 - `PROGRESS.md` – 项目进度
 - LangGraph 官方文档：https://langchain-ai.github.io/langgraph/
 - FastAPI 流式响应：https://fastapi.tiangolo.com/advanced/custom-response/#streamingresponse
