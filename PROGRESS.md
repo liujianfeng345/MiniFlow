@@ -18,13 +18,16 @@
 **学习笔记**：[第1周学习笔记](docs/learning/week1_basics_2026-04-06.md)
 
 ### 第 2 周：核心 Agent 工作流
-- [ ] 定义 `AgentState`（包含 `messages`, `context`, `tools`, `memory`, `sandbox`, `files`, `artifacts`）
-- [ ] 实现 LangGraph 图：`input → agent → tools → output` 循环
-- [ ] 集成 OpenAI / Anthropic / Deepseek 模型（通过 `config.yaml` 选择）
-- [ ] 实现基础工具调用路由（根据 LLM 返回的 tool_calls 执行）
+- [x] 定义 `AgentState`（包含 `messages`, `context`, `tools`, `memory`, `sandbox`, `files`, `artifacts`）
+- [x] 实现 LangGraph 图：`input → agent → tools → output` 循环
+- [x] 集成 OpenAI / Anthropic / Deepseek 模型（通过 `config.yaml` 选择）
+- [x] 实现基础工具调用路由（根据 LLM 返回的 tool_calls 执行）
 - **学习要求**：解释 LangGraph 相比于原生 LangChain Agent 的优势？`TypedDict` 状态管理如何保证类型安全？工具调用的循环终止条件设计原理。
 
 **交付验证**：运行 `python -m backend.agents.lead_agent`，能回答 "Hello" 并调用一个 mock 工具。
+
+**实际完成时间**：2026-04-06  
+**学习笔记**：[第2周学习笔记](docs/learning/week2_core_agent_workflow_2026-04-06.md)
 
 ### 第 3 周：工具与技能系统
 - [ ] 实现三个核心工具：
@@ -65,10 +68,10 @@
 
 ## 总体进度统计
 
-- **已完成**: 1/6 周（16.7%）
+- **已完成**: 2/6 周（33.3%）
 - **总任务数**: 24
-- **已完成任务**: 4
-- **待完成任务**: 20
+- **已完成任务**: 8
+- **待完成任务**: 16
 - **最后更新**: 2026-04-06
 
 ## 备注

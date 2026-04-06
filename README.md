@@ -165,16 +165,21 @@ uv run ruff format .
 
 ### 项目状态
 
-当前进度：**第 1 周完成** ✅
+当前进度：**第 2 周完成** ✅
 - [x] 项目基础骨架搭建
 - [x] uv 虚拟环境配置
 - [x] 核心依赖安装
 - [x] 配置文件模板
 - [x] Docker Compose 编排
+- [x] AgentState 定义（TypedDict）
+- [x] LangGraph 工作流实现
+- [x] 多模型 LLM 集成
+- [x] 基础工具调用路由
 
 ## 📚 学习资源
 
-- [学习笔记](docs/learning/week1_basics_2026-04-06.md) - 第 1 周技术决策和实现原理
+- [第1周学习笔记](docs/learning/week1_basics_2026-04-06.md) - 项目基础搭建和配置决策
+- [第2周学习笔记](docs/learning/week2_core_agent_workflow_2026-04-06.md) - LangGraph 工作流和工具调用实现
 - [AGENTS.md](AGENTS.md) - 项目完整开发计划
 - [mini-flow.md](mini-flow.md) - 详细架构设计文档
 - [deer-flow.md](deer-flow.md) - 参考实现设计
