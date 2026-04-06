@@ -7,6 +7,7 @@ from langchain_core.runnables import RunnableConfig
 from backend.agents.state import AgentState
 from backend.agents.llm_factory import create_llm
 from backend.config.config import load_config
+from backend.skills.loader import SkillLoader
 
 
 class LeadAgent:
@@ -17,13 +18,39 @@ class LeadAgent:
         self.llm = llm or create_llm(self.config.llm)
         self.tools: Sequence[BaseTool] = []
         self._graph: Any = None
+        self.skill_loader: Optional[SkillLoader] = None
+        self.skills_enabled: bool = self.config.skills.enabled
 
-        # 初始化工具（第二周先实现 mock 工具）
-        self._init_mock_tools()
+        # 初始化技能（如果启用）
+        if self.skills_enabled:
+            try:
+                self.skill_loader = SkillLoader()
+                self.skill_loader.load_all_skills()
+                print(f"技能系统已启用，加载了 {len(self.skill_loader.skills)} 个技能")
+            except Exception as e:
+                print(f"警告: 初始化技能系统失败: {e}")
+                self.skills_enabled = False
+
+        # 初始化工具（第三周实现真实工具）
+        self._init_tools()
         self._build_graph()
 
+    def _init_tools(self):
+        """初始化工具（第三周实现真实工具）"""
+        try:
+            from backend.tools.tool_factory import ToolFactory
+
+            self.tools = ToolFactory.create_tools()
+            if not self.tools:
+                # 如果配置中没有启用工具，回退到 mock 工具
+                self._init_mock_tools()
+        except Exception as e:
+            print(f"警告: 加载真实工具失败: {e}")
+            # 回退到 mock 工具
+            self._init_mock_tools()
+
     def _init_mock_tools(self):
-        """初始化 mock 工具（第三周将替换为真实工具）"""
+        """初始化 mock 工具（后备方案）"""
         from langchain_core.tools import tool
 
         @tool
@@ -64,14 +91,47 @@ class LeadAgent:
 
         self._graph = builder.compile()
 
+    def _prepare_messages_with_skills(
+        self, messages: List[BaseMessage]
+    ) -> List[BaseMessage]:
+        """准备包含技能提示词的消息列表"""
+        if not self.skills_enabled or not self.skill_loader:
+            return messages
+
+        # 获取技能提示词
+        skill_prompts = self.skill_loader.get_skill_prompts()
+        if not skill_prompts:
+            return messages
+
+        # 创建技能系统消息
+        from langchain_core.messages import SystemMessage
+
+        # 构建技能系统消息
+        skill_system_content = f"""# 可用技能
+
+以下是你可以使用的技能。这些技能提供了专业领域的指导和最佳实践。
+
+{skill_prompts}
+
+请根据用户请求选择最相关的技能来指导你的工作。"""
+
+        skill_system_message = SystemMessage(content=skill_system_content)
+
+        # 总是在消息列表开头添加技能系统消息
+        # 这样确保技能信息总是可用
+        return [skill_system_message] + messages
+
     def _call_agent(self, state: AgentState) -> Dict[str, Any]:
         """调用 LLM Agent"""
         # 绑定工具到 LLM
         llm_with_tools = self.llm.bind_tools(self.tools)
 
-        # 调用 LLM
+        # 准备消息（包含技能提示词）
         messages = state["messages"]
-        response = llm_with_tools.invoke(messages)
+        enhanced_messages = self._prepare_messages_with_skills(messages)
+
+        # 调用 LLM
+        response = llm_with_tools.invoke(enhanced_messages)
 
         # 添加 AI 消息到状态
         new_messages = messages + [response]

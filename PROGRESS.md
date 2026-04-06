@@ -30,15 +30,18 @@
 **学习笔记**：[第2周学习笔记](docs/learning/week2_core_agent_workflow_2026-04-06.md)
 
 ### 第 3 周：工具与技能系统
-- [ ] 实现三个核心工具：
+- [x] 实现三个核心工具：
   - `FileReadTool` / `FileWriteTool`（限制在沙箱工作区内）
   - `BashTool`（白名单命令：`ls`, `cat`, `echo`, `grep`, `find`, `python`）
-  - `WebSearchTool`（使用 Tavily 或 DuckDuckGo 免费 API）
-- [ ] 实现技能系统：解析 `skills/*/SKILL.md`（frontmatter + markdown），将技能提示词注入 agent 上下文
-- [ ] 编写示例技能：`research-assistant` 和 `code-analyzer`
+  - `WebSearchTool`（使用 Tavily API）
+- [x] 实现技能系统：解析 `skills/*/SKILL.md`（frontmatter + markdown），将技能提示词注入 agent 上下文
+- [x] 编写示例技能：`research-assistant` 和 `code-analyzer`
 - **学习要求**：为什么工具需要异步接口？白名单命令过滤与黑名单哪种更安全？技能系统的提示词注入与直接编写 system prompt 有何不同？Markdown frontmatter 解析的库选择。
 
 **交付验证**：Agent 能够根据用户请求 "读取 test.txt 并搜索 Python 教程" 依次调用文件工具和搜索工具。
+
+**实际完成时间**：2026-04-06  
+**学习笔记**：[第3周学习笔记](docs/learning/week3_tools_skills_2026-04-06.md)
 
 ### 第 4 周：记忆与沙箱
 - [ ] 实现 `VectorMemory` 类：使用 ChromaDB 存储对话 embedding，提供 `add()` 和 `search()` 方法
@@ -68,10 +71,10 @@
 
 ## 总体进度统计
 
-- **已完成**: 2/6 周（33.3%）
+- **已完成**: 3/6 周（50.0%）
 - **总任务数**: 24
-- **已完成任务**: 8
-- **待完成任务**: 16
+- **已完成任务**: 11
+- **待完成任务**: 13
 - **最后更新**: 2026-04-06
 
 ## 备注
@@ -85,6 +88,12 @@
 
 ### 变更记录
 
+- **2026-04-06**: 完成第3周：工具与技能系统
+  - 实现文件读写、Bash执行、网页搜索工具
+  - 开发技能系统（Frontmatter + Markdown 解析）
+  - 创建 research-assistant 和 code-analyzer 示例技能
+  - 将技能提示词集成到 Agent 工作流
+  
 - **2026-04-06**: 创建进度跟踪文件，完成第1周所有任务
   - 初始化项目目录结构
   - 配置 uv 虚拟环境和核心依赖

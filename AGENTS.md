@@ -59,7 +59,7 @@
 - [ ] 实现三个核心工具：
   - `FileReadTool` / `FileWriteTool`（限制在沙箱工作区内）
   - `BashTool`（白名单命令：`ls`, `cat`, `echo`, `grep`, `find`, `python`）
-  - `WebSearchTool`（使用 Tavily 或 DuckDuckGo 免费 API）
+  - `WebSearchTool`（使用 Tavily API）
 - [ ] 实现技能系统：解析 `skills/*/SKILL.md`（frontmatter + markdown），将技能提示词注入 agent 上下文
 - [ ] 编写示例技能：`research-assistant` 和 `code-analyzer`
 - **学习要求**：为什么工具需要异步接口？白名单命令过滤与黑名单哪种更安全？技能系统的提示词注入与直接编写 system prompt 有何不同？Markdown frontmatter 解析的库选择。
