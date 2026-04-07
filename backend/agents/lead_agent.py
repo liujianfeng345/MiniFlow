@@ -1,3 +1,4 @@
+import asyncio
 from typing import Dict, Any, Literal, Sequence, Optional, List
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
@@ -340,9 +341,190 @@ class LeadAgent:
             else [],
         }
 
-    def stream(self, input_text: str, session_id: Optional[str] = None):
-        """流式调用（后续实现）"""
-        raise NotImplementedError("流式调用将在第5周实现")
+    async def stream(self, input_text: str, session_id: Optional[str] = None):
+        """流式调用 Agent 处理用户输入
+
+        使用 LangGraph 的 astream_events API 生成流式事件。
+        返回一个异步生成器，产生以下格式的事件：
+        {
+            "type": "text" | "tool_call" | "tool_result" | "complete",
+            "content": str | dict,
+            "session_id": str,
+            "done": bool
+        }
+        """
+        # 初始化记忆（如果启用）
+        memory_instance = None
+        memory_middleware = None
+        if self.memory_enabled:
+            try:
+                from backend.memory.vector_memory import VectorMemory, MemoryMiddleware
+
+                memory_instance = VectorMemory(session_id=session_id)
+                memory_middleware = MemoryMiddleware(memory_instance)
+                print(f"记忆系统已启用，会话ID: {session_id or '新会话'}")
+            except Exception as e:
+                print(f"警告: 初始化记忆系统失败: {e}")
+                self.memory_enabled = False
+
+        # 初始化沙箱（如果启用本地模式）
+        sandbox_instance = None
+        if self.config.sandbox.mode == "local":
+            try:
+                from backend.sandbox.local_sandbox import LocalSandbox
+
+                sandbox_instance = LocalSandbox(session_id=session_id)
+                print(f"本地沙箱已启用，会话目录: {sandbox_instance.session_dir}")
+            except Exception as e:
+                print(f"警告: 初始化沙箱失败: {e}")
+                # 回退到禁用沙箱模式
+                self.config.sandbox.mode = "disabled"
+
+        # 创建初始状态
+        initial_state: AgentState = {
+            "messages": [HumanMessage(content=input_text)],
+            "context": {"session_id": session_id} if session_id else {},
+            "tools": list(self.tools),
+            "memory": {
+                "instance": memory_instance,
+                "middleware": memory_middleware,
+                "enabled": self.memory_enabled,
+            },
+            "sandbox": sandbox_instance,
+            "files": [],
+            "artifacts": {},
+        }
+
+        # 配置
+        config = RunnableConfig(recursion_limit=100)
+
+        # 用于收集最终结果
+        final_state = None
+        ai_responses = []
+        tool_calls = []
+
+        # 使用 astream_events 进行流式处理
+        try:
+            async for event in self._graph.astream_events(
+                initial_state, config, version="v2"
+            ):
+                event_type = event["event"]
+
+                # 处理 LLM 开始事件
+                if event_type == "on_chain_start" and event.get("name") == "agent":
+                    # 可以发送开始信号
+                    yield {
+                        "type": "start",
+                        "content": "开始处理",
+                        "session_id": session_id,
+                        "done": False,
+                    }
+
+                # 处理 LLM 流式令牌
+                elif event_type == "on_chat_model_stream":
+                    if "chunk" in event["data"]:
+                        chunk = event["data"]["chunk"]
+                        if hasattr(chunk, "content") and chunk.content:
+                            # 发送文本块
+                            yield {
+                                "type": "text",
+                                "content": chunk.content,
+                                "session_id": session_id,
+                                "done": False,
+                            }
+
+                # 处理 LLM 结束事件
+                elif event_type == "on_chain_end" and event.get("name") == "agent":
+                    if "output" in event["data"]:
+                        output = event["data"]["output"]
+                        if isinstance(output, dict) and "messages" in output:
+                            # 提取 AI 消息
+                            messages = output["messages"]
+                            last_message = messages[-1] if messages else None
+                            if isinstance(last_message, AIMessage):
+                                ai_responses.append(last_message.content)
+
+                # 处理工具调用事件
+                elif event_type == "on_tool_start":
+                    tool_name = event.get("name", "unknown")
+                    tool_input = event.get("data", {}).get("input", {})
+
+                    yield {
+                        "type": "tool_call",
+                        "content": {
+                            "name": tool_name,
+                            "args": tool_input,
+                            "id": f"tool_call_{len(tool_calls)}",
+                        },
+                        "session_id": session_id,
+                        "done": False,
+                    }
+
+                # 处理工具结果事件
+                elif event_type == "on_tool_end":
+                    tool_name = event.get("name", "unknown")
+                    tool_output = event.get("data", {}).get("output", "")
+
+                    yield {
+                        "type": "tool_result",
+                        "content": {
+                            "name": tool_name,
+                            "result": str(tool_output)[:500],  # 限制长度
+                        },
+                        "session_id": session_id,
+                        "done": False,
+                    }
+
+                    # 收集工具调用信息
+                    tool_calls.append(
+                        {
+                            "name": tool_name,
+                            "args": event.get("data", {}).get("input", {}),
+                        }
+                    )
+
+                # 收集最终状态
+                elif event_type == "on_chain_end" and event.get("name") == "__end__":
+                    final_state = event.get("data", {}).get("output", {})
+
+        except Exception as e:
+            print(f"流式处理出错: {e}")
+            yield {
+                "type": "error",
+                "content": f"流式处理出错: {str(e)}",
+                "session_id": session_id,
+                "done": True,
+            }
+            return
+
+        # 存储对话记忆（如果启用）
+        if memory_instance and ai_responses:
+            try:
+                # 异步存储记忆（在线程池中执行同步操作）
+                await asyncio.to_thread(
+                    memory_instance.add_conversation_turn,
+                    user_input=input_text,
+                    agent_response=str(ai_responses[-1]) if ai_responses else "",
+                    tools_used=[tc["name"] for tc in tool_calls]
+                    if tool_calls
+                    else None,
+                )
+                print(
+                    f"记忆已存储，工具使用: {[tc['name'] for tc in tool_calls] if tool_calls else '无'}"
+                )
+            except Exception as e:
+                print(f"警告: 存储记忆失败: {e}")
+
+        # 发送完成事件
+        yield {
+            "type": "complete",
+            "content": {
+                "response": ai_responses[-1] if ai_responses else "未生成响应",
+                "tool_calls": tool_calls,
+            },
+            "session_id": session_id,
+            "done": True,
+        }
 
 
 def demo():

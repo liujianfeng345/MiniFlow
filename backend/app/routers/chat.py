@@ -83,33 +83,57 @@ async def chat_endpoint(request: ChatRequest):
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
     """流式聊天端点（SSE）"""
-    # 注意：当前 LeadAgent 的 stream 方法未实现
-    # 这里返回一个简单的模拟流式响应
-
     agent = get_agent()
     session_id = request.session_id or str(uuid.uuid4())
 
+    logger.info(
+        f"处理流式聊天请求: session_id={session_id}, message={request.message[:100]}"
+    )
+
     async def event_generator():
-        # 模拟流式响应
-        result = agent.invoke(input_text=request.message, session_id=session_id)
+        try:
+            # 使用真正的流式方法
+            async for event in agent.stream(
+                input_text=request.message, session_id=session_id
+            ):
+                event_type = event.get("type")
+                content = event.get("content")
+                done = event.get("done", False)
 
-        response_text = result.get("response", "未生成响应")
+                # 根据事件类型构建 SSE 数据
+                sse_data = {
+                    "type": event_type,
+                    "content": content,
+                    "session_id": session_id,
+                    "done": done,
+                }
 
-        # 将响应分块发送
-        chunk_size = 20
-        for i in range(0, len(response_text), chunk_size):
-            chunk = response_text[i : i + chunk_size]
-            data = {"chunk": chunk, "session_id": session_id, "done": False}
-            yield f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+                # 兼容前端格式（保留 chunk 字段用于文本事件）
+                if event_type == "text":
+                    sse_data["chunk"] = content
+                elif event_type == "complete":
+                    # 完成事件包含最终响应和工具调用
+                    if isinstance(content, dict):
+                        sse_data["response"] = content.get("response", "")
+                        sse_data["tool_calls"] = content.get("tool_calls", [])
+                        sse_data["chunk"] = ""
 
-        # 发送完成信号
-        data = {
-            "chunk": "",
-            "session_id": session_id,
-            "done": True,
-            "tool_calls": result.get("tool_calls", []),
-        }
-        yield f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps(sse_data, ensure_ascii=False)}\n\n"
+
+                # 如果是完成事件，结束流
+                if done:
+                    break
+
+        except Exception as e:
+            logger.error(f"流式处理失败: {str(e)}", exc_info=True)
+            # 发送错误事件
+            error_data = {
+                "type": "error",
+                "content": f"流式处理失败: {str(e)}",
+                "session_id": session_id,
+                "done": True,
+            }
+            yield f"data: {json.dumps(error_data, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         event_generator(),
