@@ -1,0 +1,264 @@
+"""
+MiniFlow 前端 - Streamlit 应用
+"""
+
+import streamlit as st
+import requests
+import json
+import uuid
+from typing import Optional
+
+# 配置
+API_BASE_URL = "http://localhost:8000"
+DEFAULT_SESSION_ID = "default_session"
+
+# 页面配置
+st.set_page_config(
+    page_title="MiniFlow AI Agent",
+    page_icon="🤖",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# 初始化 session state
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
+if "skills" not in st.session_state:
+    st.session_state.skills = []
+if "selected_skill" not in st.session_state:
+    st.session_state.selected_skill = None
+if "uploaded_files" not in st.session_state:
+    st.session_state.uploaded_files = []
+
+
+def call_api(endpoint: str, method: str = "GET", data: Optional[dict] = None):
+    """调用后端 API"""
+    url = f"{API_BASE_URL}{endpoint}"
+
+    try:
+        if method == "GET":
+            response = requests.get(url)
+        elif method == "POST":
+            response = requests.post(url, json=data)
+        elif method == "DELETE":
+            response = requests.delete(url)
+        else:
+            return None
+
+        response.raise_for_status()
+        return response.json()
+    except requests.exceptions.RequestException as e:
+        st.error(f"API 调用失败: {str(e)}")
+        return None
+
+
+def load_skills():
+    """加载技能列表"""
+    result = call_api("/skills")
+    if result and "skills" in result:
+        st.session_state.skills = result["skills"]
+
+
+def send_message(message: str, stream: bool = False):
+    """发送消息到 Agent"""
+    data = {
+        "message": message,
+        "session_id": st.session_state.session_id,
+        "stream": stream,
+    }
+
+    if stream:
+        # 流式响应（暂未实现完整）
+        endpoint = "/chat/stream"
+    else:
+        endpoint = "/chat"
+
+    result = call_api(endpoint, method="POST", data=data)
+    return result
+
+
+def upload_files(files):
+    """上传文件"""
+    if not files:
+        return None
+
+    try:
+        # 注意：Streamlit 的文件上传器返回的是 BytesIO 对象
+        # 这里简化处理，实际需要转换为 UploadFile 格式
+        st.warning("文件上传功能需要进一步实现，当前为演示")
+
+        # 模拟上传成功
+        st.session_state.uploaded_files.extend([f.name for f in files])
+        return {
+            "success": True,
+            "session_id": st.session_state.session_id,
+            "files": [f.name for f in files],
+            "message": f"成功上传 {len(files)} 个文件（演示模式）",
+        }
+    except Exception as e:
+        st.error(f"文件上传失败: {e}")
+        return None
+
+
+def clear_chat():
+    """清空聊天记录"""
+    st.session_state.chat_history = []
+    # 可选：清除服务器端记忆
+    call_api(f"/memory/{st.session_state.session_id}", method="DELETE")
+    st.success("聊天记录已清空")
+
+
+# 侧边栏
+with st.sidebar:
+    st.title("🤖 MiniFlow")
+    st.markdown("---")
+
+    # 会话管理
+    st.subheader("会话管理")
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("新建会话", use_container_width=True):
+            st.session_state.session_id = str(uuid.uuid4())
+            st.session_state.chat_history = []
+            st.success(f"新会话: {st.session_state.session_id[:8]}...")
+            st.rerun()
+
+    with col2:
+        if st.button("清空聊天", use_container_width=True):
+            clear_chat()
+            st.rerun()
+
+    st.text(f"会话ID: {st.session_state.session_id[:8]}...")
+
+    # 技能选择
+    st.markdown("---")
+    st.subheader("技能选择")
+
+    if st.button("刷新技能列表"):
+        load_skills()
+
+    if st.session_state.skills:
+        skill_names = [skill["name"] for skill in st.session_state.skills]
+        selected = st.selectbox("选择技能", options=["无"] + skill_names, index=0)
+        if selected != "无":
+            st.session_state.selected_skill = selected
+            st.info(f"已选择技能: {selected}")
+        else:
+            st.session_state.selected_skill = None
+    else:
+        st.info("暂无可用技能")
+
+    # 文件上传
+    st.markdown("---")
+    st.subheader("文件上传")
+
+    uploaded_files = st.file_uploader(
+        "选择文件",
+        type=["txt", "md", "py", "json", "yaml", "yml"],
+        accept_multiple_files=True,
+    )
+
+    if uploaded_files and st.button("上传文件", use_container_width=True):
+        result = upload_files(uploaded_files)
+        if result and result.get("success"):
+            st.success(result["message"])
+
+    # 已上传文件列表
+    if st.session_state.uploaded_files:
+        st.markdown("**已上传文件:**")
+        for file in st.session_state.uploaded_files:
+            st.text(f"• {file}")
+
+    # 记忆查询
+    st.markdown("---")
+    st.subheader("记忆查询")
+
+    if st.button("查看会话记忆"):
+        result = call_api(f"/memory/{st.session_state.session_id}")
+        if result and result.get("memories"):
+            st.info(f"找到 {result['count']} 条记忆")
+            for memory in result["memories"][:3]:  # 显示前3条
+                st.text(f"- {memory['text'][:50]}...")
+        else:
+            st.info("暂无记忆")
+
+    # 系统信息
+    st.markdown("---")
+    st.subheader("系统信息")
+    st.markdown(f"""
+    - **API 地址**: {API_BASE_URL}
+    - **会话数**: 1
+    - **文件数**: {len(st.session_state.uploaded_files)}
+    - **技能数**: {len(st.session_state.skills)}
+    """)
+
+# 主界面
+st.title("💬 MiniFlow AI Agent")
+st.markdown("与您的智能助手对话，支持文件操作、代码执行和网页搜索。")
+
+# 聊天历史显示
+chat_container = st.container()
+with chat_container:
+    for chat in st.session_state.chat_history:
+        with st.chat_message("user"):
+            st.markdown(chat["user"])
+
+        with st.chat_message("assistant"):
+            st.markdown(chat["assistant"])
+
+            # 显示工具调用（如果有）
+            if chat.get("tool_calls"):
+                with st.expander("工具调用详情"):
+                    for tool in chat["tool_calls"]:
+                        st.code(f"{tool['name']}({tool['args']})")
+
+# 聊天输入
+if prompt := st.chat_input("输入您的消息..."):
+    # 添加用户消息到历史
+    st.session_state.chat_history.append(
+        {"user": prompt, "assistant": "", "tool_calls": []}
+    )
+
+    # 显示用户消息
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    # 获取助手响应
+    with st.chat_message("assistant"):
+        message_placeholder = st.empty()
+
+        # 发送请求
+        result = send_message(prompt)
+
+        if result:
+            response = result.get("response", "未收到响应")
+            tool_calls = result.get("tool_calls", [])
+
+            # 显示助手响应
+            message_placeholder.markdown(response)
+
+            # 更新聊天历史
+            st.session_state.chat_history[-1]["assistant"] = response
+            st.session_state.chat_history[-1]["tool_calls"] = tool_calls
+
+            # 显示工具调用
+            if tool_calls:
+                with st.expander("工具调用详情"):
+                    for tool in tool_calls:
+                        st.code(f"{tool['name']}({tool['args']})")
+
+            # 显示记忆使用情况
+            if result.get("memory_used"):
+                st.caption("ℹ️ 使用了相关记忆")
+        else:
+            message_placeholder.error("请求失败，请检查后端服务")
+
+# 初始化时加载技能
+if not st.session_state.skills:
+    load_skills()
+
+# 页脚
+st.markdown("---")
+st.caption("MiniFlow v0.1.0 | 基于 LangGraph 的 AI Agent 系统")

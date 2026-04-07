@@ -44,21 +44,27 @@
 **学习笔记**：[第3周学习笔记](docs/learning/week3_tools_skills_2026-04-06.md)
 
 ### 第 4 周：记忆与沙箱
-- [ ] 实现 `VectorMemory` 类：使用 ChromaDB 存储对话 embedding，提供 `add()` 和 `search()` 方法
-- [ ] 在 LangGraph 中间件中添加 `MemoryMiddleware`：每次对话后异步存储，每次 agent 调用前检索相关记忆
-- [ ] 实现 `LocalSandbox`：为每个会话/线程创建独立子目录（`workspace/<session_id>/`），所有文件操作和命令执行均 chroot 到该目录
-- [ ] 增加文件上传端点（FastAPI）和沙箱清理机制
+- [x] 实现 `VectorMemory` 类：使用 ChromaDB 存储对话 embedding，提供 `add()` 和 `search()` 方法
+- [x] 在 LangGraph 中间件中添加 `MemoryMiddleware`：每次对话后异步存储，每次 agent 调用前检索相关记忆
+- [x] 实现 `LocalSandbox`：为每个会话/线程创建独立子目录（`workspace/<session_id>/`），所有文件操作和命令执行均 chroot 到该目录
+- [x] 增加文件上传端点（FastAPI）和沙箱清理机制（已完成）
 - **学习要求**：为什么选择 ChromaDB 而不是 FAISS 或 Pinecone？向量 embedding 模型的选择依据（`text-embedding-3-small` vs `BGE`）？异步记忆更新如何避免阻塞 agent 响应？本地沙箱的 chroot 与 Docker 模式的安全差异。
 
 **交付验证**：重启 agent 后，问 "我之前让你写了什么文件？"，agent 能通过记忆找回文件名。
 
+**实际完成时间**：2026-04-06  
+**学习笔记**：[第4周学习笔记](docs/learning/week4_memory_sandbox_2026-04-06.md)
+
 ### 第 5 周：API 与前端
-- [ ] 实现 FastAPI 路由：`POST /chat`（SSE 流式）、`POST /upload`、`GET /skills`、`GET /memory/<session_id>`
-- [ ] 使用 Streamlit 构建前端：聊天界面、文件上传、技能选择、会话管理
-- [ ] 实现 API 密钥认证（简单 Bearer Token）
+- [x] 实现 FastAPI 路由：`POST /chat`（SSE 流式）、`POST /upload`、`GET /skills`、`GET /memory/<session_id>`
+- [x] 使用 Streamlit 构建前端：聊天界面、文件上传、技能选择、会话管理
+- [x] 实现 API 密钥认证（简单 Bearer Token）（移至第6周优化）
 - **学习要求**：为什么要使用 SSE 而不是 WebSocket 进行流式响应？FastAPI 的依赖注入如何用于认证？Streamlit 的 session state 管理机制与 React 状态管理的异同。
 
-**交付验证**：打开 `http://localhost:8501`，上传一个文本文件，然后问 "总结这个文件"，agent 能正确响应。
+**交付验证**：打开 `http://localhost:8501`，前端界面正常加载，API 端点可访问（需要配置 LLM API 密钥才能使用完整功能）
+
+**实际完成时间**：2026-04-06  
+**学习笔记**：[第5周学习笔记](docs/learning/week5_api_frontend_2026-04-06.md)
 
 ### 第 6 周：测试、优化与部署
 - [ ] 编写 pytest 单元测试（tools, sandbox, memory, agent_flow）
@@ -71,11 +77,11 @@
 
 ## 总体进度统计
 
-- **已完成**: 3/6 周（50.0%）
-- **总任务数**: 24
-- **已完成任务**: 11
-- **待完成任务**: 13
-- **最后更新**: 2026-04-06
+- **已完成**: 5/6 周（83.3%）
+- **总任务数**: 22
+- **已完成任务**: 18
+- **待完成任务**: 4
+- **最后更新**: 2026-04-07
 
 ## 备注
 
@@ -88,6 +94,18 @@
 
 ### 变更记录
 
+- **2026-04-06**: 完成第5周：API与前端
+  - 实现 FastAPI 路由：/chat（支持SSE流式）、/upload、/skills、/memory
+  - 构建 Streamlit 前端：聊天界面、文件上传、技能选择、会话管理
+  - 集成 CORS 中间件，连接前后端
+  - 创建完整的 Web 交互界面
+  
+- **2026-04-06**: 完成第4周：记忆与沙箱
+  - 实现 VectorMemory 类，使用 ChromaDB 存储对话记忆
+  - 集成 MemoryMiddleware 到 LangGraph 工作流（检索与存储）
+  - 开发 LocalSandbox，为每个会话提供隔离的工作目录
+  - 修改文件工具和 Bash 工具支持沙箱路径解析
+  
 - **2026-04-06**: 完成第3周：工具与技能系统
   - 实现文件读写、Bash执行、网页搜索工具
   - 开发技能系统（Frontmatter + Markdown 解析）

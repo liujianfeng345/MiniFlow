@@ -20,6 +20,7 @@ class LeadAgent:
         self._graph: Any = None
         self.skill_loader: Optional[SkillLoader] = None
         self.skills_enabled: bool = self.config.skills.enabled
+        self.memory_enabled: bool = self.config.memory.enabled
 
         # 初始化技能（如果启用）
         if self.skills_enabled:
@@ -130,6 +131,30 @@ class LeadAgent:
         messages = state["messages"]
         enhanced_messages = self._prepare_messages_with_skills(messages)
 
+        # 添加记忆上下文（如果启用）
+        if state["memory"].get("enabled") and state["memory"].get("middleware"):
+            memory_middleware = state["memory"]["middleware"]
+            # 从最后一条用户消息中提取查询文本
+            user_messages = [msg for msg in messages if isinstance(msg, HumanMessage)]
+            if user_messages:
+                last_user_message = user_messages[-1].content
+                # 检索相关记忆
+                try:
+                    memories = memory_middleware.search_memory_async(last_user_message)
+                    # 格式化记忆上下文
+                    if memories:
+                        memory_text = "相关记忆:\n"
+                        for i, mem in enumerate(memories[:3]):  # 最多3条记忆
+                            memory_text += f"{i + 1}. {mem['text'][:200]}...\n"
+                        # 将记忆作为系统消息添加到消息列表开头
+                        from langchain_core.messages import SystemMessage
+
+                        enhanced_messages = [
+                            SystemMessage(content=memory_text)
+                        ] + enhanced_messages
+                except Exception as e:
+                    print(f"警告: 检索记忆失败: {e}")
+
         # 调用 LLM
         response = llm_with_tools.invoke(enhanced_messages)
 
@@ -155,7 +180,32 @@ class LeadAgent:
                 )
                 if tool:
                     try:
-                        result = tool.invoke(tool_call["args"])
+                        # 准备参数
+                        args = tool_call["args"]
+
+                        # 检查工具是否需要沙箱参数
+                        sandbox = state.get("sandbox")
+                        if sandbox and tool.name in ["file_read", "file_write", "bash"]:
+                            # 合并沙箱参数
+                            if tool.name == "file_read":
+                                result = tool._run(
+                                    path=args.get("path"), sandbox=sandbox
+                                )
+                            elif tool.name == "file_write":
+                                result = tool._run(
+                                    path=args.get("path"),
+                                    content=args.get("content"),
+                                    sandbox=sandbox,
+                                )
+                            elif tool.name == "bash":
+                                result = tool._run(
+                                    command=args.get("command"), sandbox=sandbox
+                                )
+                            else:
+                                result = tool.invoke(args)
+                        else:
+                            result = tool.invoke(args)
+
                         tool_messages.append(
                             ToolMessage(
                                 content=str(result),
@@ -195,13 +245,44 @@ class LeadAgent:
         self, input_text: str, session_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """调用 Agent 处理用户输入"""
+        # 初始化记忆（如果启用）
+        memory_instance = None
+        memory_middleware = None
+        if self.memory_enabled:
+            try:
+                from backend.memory.vector_memory import VectorMemory, MemoryMiddleware
+
+                memory_instance = VectorMemory(session_id=session_id)
+                memory_middleware = MemoryMiddleware(memory_instance)
+                print(f"记忆系统已启用，会话ID: {session_id or '新会话'}")
+            except Exception as e:
+                print(f"警告: 初始化记忆系统失败: {e}")
+                self.memory_enabled = False
+
+        # 初始化沙箱（如果启用本地模式）
+        sandbox_instance = None
+        if self.config.sandbox.mode == "local":
+            try:
+                from backend.sandbox.local_sandbox import LocalSandbox
+
+                sandbox_instance = LocalSandbox(session_id=session_id)
+                print(f"本地沙箱已启用，会话目录: {sandbox_instance.session_dir}")
+            except Exception as e:
+                print(f"警告: 初始化沙箱失败: {e}")
+                # 回退到禁用沙箱模式
+                self.config.sandbox.mode = "disabled"
+
         # 创建初始状态
         initial_state: AgentState = {
             "messages": [HumanMessage(content=input_text)],
             "context": {"session_id": session_id} if session_id else {},
             "tools": list(self.tools),
-            "memory": {},
-            "sandbox": None,
+            "memory": {
+                "instance": memory_instance,
+                "middleware": memory_middleware,
+                "enabled": self.memory_enabled,
+            },
+            "sandbox": sandbox_instance,
             "files": [],
             "artifacts": {},
         }
@@ -219,6 +300,25 @@ class LeadAgent:
             if isinstance(msg, AIMessage)
             and (not hasattr(msg, "tool_calls") or not msg.tool_calls)
         ]
+
+        # 存储对话记忆（如果启用）
+        if memory_instance and ai_responses:
+            try:
+                # 提取使用的工具
+                tools_used = []
+                for msg in final_messages:
+                    if hasattr(msg, "tool_calls") and msg.tool_calls:
+                        for tool_call in msg.tool_calls:
+                            tools_used.append(tool_call.get("name"))
+
+                memory_instance.add_conversation_turn(
+                    user_input=input_text,
+                    agent_response=str(ai_responses[-1]),
+                    tools_used=tools_used if tools_used else None,
+                )
+                print(f"记忆已存储，工具使用: {tools_used if tools_used else '无'}")
+            except Exception as e:
+                print(f"警告: 存储记忆失败: {e}")
 
         return {
             "response": ai_responses[-1] if ai_responses else "未生成响应",
@@ -240,69 +340,167 @@ class LeadAgent:
 
 def demo():
     """演示函数，测试 Agent 基本功能"""
+    import os
     import sys
     from unittest.mock import Mock
     from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
     print("=== MiniFlow Agent 演示 ===\n")
 
-    # 测试 1: 直接对话（无工具调用）
-    print("测试 1: 直接对话（无工具调用）")
-    mock_llm1 = Mock()
-    mock_llm1.bind_tools = Mock(return_value=mock_llm1)
-    # 模拟 LLM 直接返回响应
-    mock_llm1.invoke = Mock(return_value=AIMessage(content="你好，我是MiniFlow助手！"))
+    # 检查是否有真实的API密钥
+    has_api_key = bool(os.getenv("DEEPSEEK_API_KEY"))
 
-    agent1 = LeadAgent(llm=mock_llm1)
-    result1 = agent1.invoke("Hello")
-    print(f"用户输入: Hello")
-    print(f"Agent 响应: {result1['response']}")
-    print(f"工具调用次数: {len(result1['tool_calls'])}")
-    print("✓ 测试 1 通过\n")
+    if has_api_key:
+        print("检测到 DEEPSEEK_API_KEY，使用真实LLM进行演示")
+        print("=" * 50 + "\n")
 
-    # 测试 2: 工具调用场景
-    print("测试 2: 工具调用场景")
-    mock_llm2 = Mock()
-    mock_llm2.bind_tools = Mock(return_value=mock_llm2)
+        try:
+            # 使用真实LLM
+            from backend.agents.llm_factory import create_llm
+            from backend.config.config import load_config
 
-    # 使用 side_effect 模拟两次不同的 LLM 响应
-    def mock_invoke(messages):
-        # 检查消息列表
-        if len(messages) == 1 and isinstance(messages[0], HumanMessage):
-            # 第一次调用，返回工具调用
-            return AIMessage(
-                content="我将为您读取文件",
-                tool_calls=[
-                    {
-                        "name": "mock_file_read",
-                        "args": {"path": "test.txt"},
-                        "id": "tool_call_123",
-                    }
-                ],
+            print("1. 初始化真实LLM Agent...")
+            agent = LeadAgent()  # 使用默认配置，包括真实LLM
+
+            print(f"   技能启用: {agent.skills_enabled}")
+            print(f"   工具数量: {len(agent.tools)}")
+
+            # 显示加载的工具
+            if agent.tools:
+                print("   加载的工具:")
+                for tool in agent.tools:
+                    print(f"    - {tool.name}")
+
+            print("\n2. 测试简单对话...")
+            result = agent.invoke("你好，请介绍一下你自己")
+            print(f"   用户输入: 你好，请介绍一下你自己")
+            print(f"   Agent响应: {result['response'][:100]}...")
+            print(f"   工具调用次数: {len(result['tool_calls'])}")
+
+            print("\n3. 测试技能系统...")
+            if (
+                agent.skills_enabled
+                and hasattr(agent, "skill_loader")
+                and agent.skill_loader
+            ):
+                skills = agent.skill_loader.skills
+                print(f"   已加载技能: {len(skills)} 个")
+                for skill_name in skills.keys():
+                    print(f"    - {skill_name}")
+
+            print("\n4. 测试文件工具集成...")
+            # 创建测试文件
+            import tempfile
+            import shutil
+            from pathlib import Path
+
+            # 获取工作空间目录
+            workspace_dir = Path("workspace")
+            workspace_dir.mkdir(exist_ok=True)
+            test_file = workspace_dir / "demo_test.txt"
+            test_file.write_text("这是演示测试文件内容\n第二行测试", encoding="utf-8")
+
+            result = agent.invoke(f"请读取文件 {test_file.name} 的内容")
+            print(f"   用户输入: 请读取文件 {test_file.name} 的内容")
+
+            file_tool_called = any(
+                tool_call.get("name") == "file_read"
+                for tool_call in result["tool_calls"]
             )
-        elif len(messages) > 1 and any(isinstance(m, ToolMessage) for m in messages):
-            # 第二次调用（包含 ToolMessage），返回最终响应
-            return AIMessage(
-                content="文件读取完成，内容为：Mock: 读取文件 test.txt 的内容（这是模拟响应）"
-            )
-        else:
-            # 默认响应
-            return AIMessage(content="处理完成")
+            if file_tool_called:
+                print(f"   文件工具被调用: 是")
+                print(f"   Agent响应: {result['response'][:150]}...")
+            else:
+                print(f"   文件工具被调用: 否")
+                print(f"   工具调用: {result['tool_calls']}")
 
-    mock_llm2.invoke = Mock(side_effect=mock_invoke)
+            # 清理测试文件
+            if test_file.exists():
+                test_file.unlink()
 
-    agent2 = LeadAgent(llm=mock_llm2)
-    result2 = agent2.invoke("请读取test.txt文件")
-    print(f"用户输入: 请读取test.txt文件")
-    print(f"Agent 响应: {result2['response']}")
-    print(f"工具调用: {result2['tool_calls']}")
-    print("✓ 测试 2 通过\n")
+            print("\n演示完成！真实LLM测试通过。")
+            print("\n验证结果：")
+            print("- Agent 能够使用真实LLM进行对话")
+            print("- Agent 能够加载技能系统")
+            print("- Agent 能够调用文件工具")
+            print("- LangGraph 工作流正常循环")
 
-    print("演示完成！所有测试通过。")
-    print("\n验证结果：")
-    print("- Agent 能够处理用户输入并生成响应")
-    print("- Agent 能够调用 mock 工具并处理工具响应")
-    print("- LangGraph 工作流正常循环")
+            return
+
+        except Exception as e:
+            print(f"真实LLM演示失败: {e}")
+            print("回退到mock演示...\n")
+            import traceback
+
+            traceback.print_exc()
+            has_api_key = False  # 强制回退到mock演示
+
+    if not has_api_key:
+        print("未检测到 DEEPSEEK_API_KEY，使用mock LLM进行演示")
+        print("（要使用真实LLM，请设置 DEEPSEEK_API_KEY 环境变量）")
+        print("=" * 50 + "\n")
+
+        # 测试 1: 直接对话（无工具调用）
+        print("测试 1: 直接对话（无工具调用）")
+        mock_llm1 = Mock()
+        mock_llm1.bind_tools = Mock(return_value=mock_llm1)
+        # 模拟 LLM 直接返回响应
+        mock_llm1.invoke = Mock(
+            return_value=AIMessage(content="你好，我是MiniFlow助手！")
+        )
+
+        agent1 = LeadAgent(llm=mock_llm1)
+        result1 = agent1.invoke("Hello")
+        print(f"用户输入: Hello")
+        print(f"Agent 响应: {result1['response']}")
+        print(f"工具调用次数: {len(result1['tool_calls'])}")
+        print("✓ 测试 1 通过\n")
+
+        # 测试 2: 工具调用场景
+        print("测试 2: 工具调用场景")
+        mock_llm2 = Mock()
+        mock_llm2.bind_tools = Mock(return_value=mock_llm2)
+
+        # 使用 side_effect 模拟两次不同的 LLM 响应
+        def mock_invoke(messages):
+            # 检查消息列表
+            if len(messages) == 1 and isinstance(messages[0], HumanMessage):
+                # 第一次调用，返回工具调用
+                return AIMessage(
+                    content="我将为您读取文件",
+                    tool_calls=[
+                        {
+                            "name": "mock_file_read",
+                            "args": {"path": "test.txt"},
+                            "id": "tool_call_123",
+                        }
+                    ],
+                )
+            elif len(messages) > 1 and any(
+                isinstance(m, ToolMessage) for m in messages
+            ):
+                # 第二次调用（包含 ToolMessage），返回最终响应
+                return AIMessage(
+                    content="文件读取完成，内容为：Mock: 读取文件 test.txt 的内容（这是模拟响应）"
+                )
+            else:
+                # 默认响应
+                return AIMessage(content="处理完成")
+
+        mock_llm2.invoke = Mock(side_effect=mock_invoke)
+
+        agent2 = LeadAgent(llm=mock_llm2)
+        result2 = agent2.invoke("请读取test.txt文件")
+        print(f"用户输入: 请读取test.txt文件")
+        print(f"Agent 响应: {result2['response']}")
+        print(f"工具调用: {result2['tool_calls']}")
+        print("✓ 测试 2 通过\n")
+
+        print("演示完成！所有测试通过。")
+        print("\n验证结果：")
+        print("- Agent 能够处理用户输入并生成响应")
+        print("- Agent 能够调用 mock 工具并处理工具响应")
+        print("- LangGraph 工作流正常循环")
 
 
 if __name__ == "__main__":

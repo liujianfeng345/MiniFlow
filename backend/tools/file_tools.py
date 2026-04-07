@@ -43,13 +43,26 @@ class FileReadTool(BaseTool, BaseFileTool):
     示例: "test.txt", "docs/readme.md"
     """
 
-    def _run(self, path: str) -> str:
-        """读取文件内容"""
+    def _run(self, path: str, sandbox=None) -> str:
+        """读取文件内容
+
+        Args:
+            path: 文件路径
+            sandbox: 可选的沙箱实例，如果提供则使用沙箱解析路径
+        """
         # 加载配置
         config = load_config()
 
         # 解析路径，限制在工作空间内
-        safe_path = self.sanitize_path(path, config)
+        if sandbox:
+            try:
+                safe_path = sandbox.resolve_path(path)
+            except ValueError as e:
+                return f"错误: {str(e)}"
+            except Exception as e:
+                return f"错误: 解析路径失败: {str(e)}"
+        else:
+            safe_path = self.sanitize_path(path, config)
 
         try:
             with open(safe_path, "r", encoding="utf-8") as f:
@@ -78,13 +91,27 @@ class FileWriteTool(BaseTool, BaseFileTool):
     示例: {"path": "output.txt", "content": "Hello World"}
     """
 
-    def _run(self, path: str, content: str) -> str:
-        """写入内容到文件"""
+    def _run(self, path: str, content: str, sandbox=None) -> str:
+        """写入内容到文件
+
+        Args:
+            path: 文件路径
+            content: 文件内容
+            sandbox: 可选的沙箱实例，如果提供则使用沙箱解析路径
+        """
         # 加载配置
         config = load_config()
 
         # 解析路径，限制在工作空间内
-        safe_path = self.sanitize_path(path, config)
+        if sandbox:
+            try:
+                safe_path = sandbox.resolve_path(path)
+            except ValueError as e:
+                return f"错误: {str(e)}"
+            except Exception as e:
+                return f"错误: 解析路径失败: {str(e)}"
+        else:
+            safe_path = self.sanitize_path(path, config)
 
         try:
             # 确保目录存在

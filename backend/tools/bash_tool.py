@@ -19,8 +19,13 @@ class BashTool(BaseTool):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-    def _run(self, command: str) -> str:
-        """执行 Bash 命令"""
+    def _run(self, command: str, sandbox=None) -> str:
+        """执行 Bash 命令
+
+        Args:
+            command: 要执行的命令
+            sandbox: 可选的沙箱实例，如果提供则使用沙箱的工作目录
+        """
         # 加载配置
         config = load_config()
 
@@ -37,8 +42,12 @@ class BashTool(BaseTool):
         timeout = config.tools.bash.get("timeout_seconds", 10)
 
         try:
-            # 在工作空间内执行命令
-            workspace_root = config.sandbox.workspace_root
+            # 确定工作目录
+            if sandbox:
+                workspace_root = str(sandbox.session_dir)
+            else:
+                workspace_root = config.sandbox.workspace_root
+
             os.makedirs(workspace_root, exist_ok=True)
 
             # 执行命令

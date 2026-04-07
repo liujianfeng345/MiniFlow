@@ -43,15 +43,40 @@ cd MiniFlow
 
 ### 3. 配置环境变量
 
-创建 `.env` 文件（或直接在终端设置）：
+复制 `.env.example` 文件为 `.env` 并填入您的 API 密钥：
 
 ```bash
-# 编辑配置文件（如需自定义）
-# config.yaml 已包含默认配置，主要需要设置环境变量
+# Linux/macOS
+cp .env.example .env
 
-# 设置必要的 API 密钥
-export OPENAI_API_KEY="your-openai-api-key"
+# Windows (PowerShell)
+Copy-Item .env.example .env
+```
+
+然后在 `.env` 文件中设置必要的 API 密钥：
+
+```bash
+# DeepSeek API 密钥（默认使用 DeepSeek）
+DEEPSEEK_API_KEY=your_deepseek_api_key_here
+
+# Tavily 搜索 API 密钥（可选，用于网页搜索）
+TAVILY_API_KEY=your_tavily_api_key_here
+
+# 其他可选配置
+# OPENAI_API_KEY=your_openai_api_key_here
+# ANTHROPIC_API_KEY=your_anthropic_api_key_here
+```
+
+或者直接在终端设置环境变量：
+
+```bash
+# Linux/macOS
+export DEEPSEEK_API_KEY="your-deepseek-api-key"
 export TAVILY_API_KEY="your-tavily-api-key"  # 可选，用于网页搜索
+
+# Windows PowerShell
+$env:DEEPSEEK_API_KEY="your-deepseek-api-key"
+$env:TAVILY_API_KEY="your-tavily-api-key"
 ```
 
 ### 4. 本地开发模式（推荐）
@@ -59,24 +84,51 @@ export TAVILY_API_KEY="your-tavily-api-key"  # 可选，用于网页搜索
 使用 `uv` 进行依赖管理和运行：
 
 ```bash
-# 安装依赖（已自动创建虚拟环境）
+# 1. 安装依赖（已自动创建虚拟环境）
 # 依赖已在 pyproject.toml 中定义，uv 会自动安装
+uv sync
 
-# 启动后端 API 服务
+# 2. 设置环境变量（Windows PowerShell）
+#   设置 OpenAI API 密钥（如使用 OpenAI）
+$env:OPENAI_API_KEY="your-openai-api-key"
+#   设置 DeepSeek API 密钥（如使用 DeepSeek）
+$env:DEEPSEEK_API_KEY="your-deepseek-api-key"
+#   设置 Tavily API 密钥（用于网页搜索，可选）
+$env:TAVILY_API_KEY="your-tavily-api-key"
+
+# 3. 启动后端 API 服务（第一个终端）
 uv run python -m backend.app.main
+# 后端将在 http://localhost:8000 启动
+# 访问 http://localhost:8000/docs 查看 API 文档
 
-# 在另一个终端启动前端（后续添加）
-# streamlit run frontend/app.py
+# 4. 启动前端界面（第二个终端）
+cd frontend
+uv run streamlit run app.py --server.port=8501 --server.address=0.0.0.0
+# 前端将在 http://localhost:8501 启动
+
+# 或者使用虚拟环境中的 streamlit（推荐）
+# .venv\Scripts\streamlit run frontend/app.py --server.port=8501
 ```
 
-访问 `http://localhost:8000` 查看 API 文档。
+**注意**: 确保在启动前端之前后端服务已运行。
 
 ### 5. Docker 完整部署
 
-使用 Docker Compose 启动所有服务（后端 + ChromaDB）：
+使用 Docker Compose 启动所有服务（后端 + ChromaDB + 前端）：
 
 ```bash
-# 构建并启动服务
+# 1. 设置环境变量
+# Linux/macOS
+export OPENAI_API_KEY="your-openai-api-key"
+export DEEPSEEK_API_KEY="your-deepseek-api-key"
+export TAVILY_API_KEY="your-tavily-api-key"
+
+# Windows PowerShell
+$env:OPENAI_API_KEY="your-openai-api-key"
+$env:DEEPSEEK_API_KEY="your-deepseek-api-key"
+$env:TAVILY_API_KEY="your-tavily-api-key"
+
+# 2. 构建并启动服务
 docker compose up --build
 
 # 或以后台模式运行
@@ -90,9 +142,11 @@ docker compose down
 ```
 
 服务启动后：
-- **后端 API**: `http://localhost:8001`
+- **后端 API**: `http://localhost:8001` (容器内端口 8000)
 - **ChromaDB**: `http://localhost:8000` (向量数据库)
-- **前端界面**: `http://localhost:8501` (待实现)
+- **前端界面**: `http://localhost:8501` (Streamlit 前端)
+
+**注意**: Docker 部署中后端 API 端口为 8001，前端配置的 API 地址需要相应调整。
 
 ## 📁 项目结构
 
@@ -163,18 +217,65 @@ uv run ruff check .
 uv run ruff format .
 ```
 
+### 🚨 故障排除
+
+#### 1. 前端无法访问 (http://localhost:8501)
+**可能原因及解决方案：**
+
+- **Streamlit 未正确启动**
+  ```bash
+  # 检查 streamlit 进程
+  tasklist | findstr streamlit
+  
+  # 如果存在，结束进程
+  taskkill /F /IM streamlit.exe
+  
+  # 重新启动前端（在项目根目录）
+  .venv\Scripts\streamlit run frontend/app.py --server.port=8501 --server.address=0.0.0.0
+  ```
+
+- **端口被占用**
+  ```bash
+  # 检查端口占用
+  netstat -ano | findstr :8501
+  
+  # 如果被其他进程占用，更换端口
+  .venv\Scripts\streamlit run frontend/app.py --server.port=8502
+  ```
+
+- **后端未运行**
+  ```bash
+  # 检查后端是否运行（端口 8000）
+  netstat -ano | findstr :8000
+  
+  # 启动后端
+  uv run python -m backend.app.main
+  ```
+
+- **API 连接失败**
+  - 确保前端配置的 API 地址与后端一致
+  - 检查 `frontend/app.py` 中的 `API_BASE_URL`
+  - 确保 CORS 配置正确
+
+#### 2. 工具调用失败
+- 检查 LLM API 密钥是否正确设置
+- 验证沙箱工作目录权限
+- 查看后端日志中的错误信息
+
+#### 3. 记忆系统问题
+- 确保 ChromaDB 可访问（Docker 部署时）
+- 检查 `./chroma_db` 目录权限
+- 验证 embedding 模型配置
+
 ### 项目状态
 
-当前进度：**第 2 周完成** ✅
-- [x] 项目基础骨架搭建
-- [x] uv 虚拟环境配置
-- [x] 核心依赖安装
-- [x] 配置文件模板
-- [x] Docker Compose 编排
-- [x] AgentState 定义（TypedDict）
-- [x] LangGraph 工作流实现
-- [x] 多模型 LLM 集成
-- [x] 基础工具调用路由
+当前进度：**第 5 周完成，第 6 周进行中** ✅
+- [x] 项目基础骨架搭建（第1周）
+- [x] 核心 Agent 工作流（第2周）
+- [x] 工具与技能系统（第3周）
+- [x] 记忆与沙箱系统（第4周）
+- [x] API 与前端界面（第5周）
+- [ ] 测试、优化与部署（第6周）
 
 ## 📚 学习资源
 
