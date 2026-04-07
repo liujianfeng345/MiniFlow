@@ -65,3 +65,7 @@ logs/
 
 chroma_db/
 workspace/
+
+# Environment and test files
+.env
+test_*.py
