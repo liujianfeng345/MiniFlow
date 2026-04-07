@@ -156,7 +156,14 @@ class LeadAgent:
                     print(f"警告: 检索记忆失败: {e}")
 
         # 调用 LLM
-        response = llm_with_tools.invoke(enhanced_messages)
+        try:
+            response = llm_with_tools.invoke(enhanced_messages)
+        except Exception as e:
+            print(f"LLM 调用失败: {e}")
+            # 返回一个错误消息
+            from langchain_core.messages import AIMessage
+
+            response = AIMessage(content=f"抱歉，LLM 调用失败: {str(e)}")
 
         # 添加 AI 消息到状态
         new_messages = messages + [response]

@@ -2,6 +2,7 @@
 
 import json
 import uuid
+import logging
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -9,6 +10,8 @@ from pydantic import BaseModel
 
 from backend.agents.lead_agent import LeadAgent
 from backend.config.config import load_config
+
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -54,6 +57,9 @@ async def chat_endpoint(request: ChatRequest):
         session_id = request.session_id or str(uuid.uuid4())
 
         # 调用 Agent
+        logger.info(
+            f"处理聊天请求: session_id={session_id}, message={request.message[:100]}"
+        )
         result = agent.invoke(input_text=request.message, session_id=session_id)
 
         # 构建响应
@@ -64,9 +70,13 @@ async def chat_endpoint(request: ChatRequest):
             memory_used=agent.memory_enabled,
         )
 
+        logger.info(
+            f"聊天请求处理完成: session_id={session_id}, 响应长度={len(response.response)}"
+        )
         return response
 
     except Exception as e:
+        logger.error(f"Agent 处理失败: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Agent 处理失败: {str(e)}")
 
 

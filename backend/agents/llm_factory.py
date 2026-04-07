@@ -25,8 +25,8 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
             api_key=api_key,
             base_url=base_url,
             temperature=config.temperature,
-            timeout=30,
-            max_retries=2,
+            timeout=120,
+            max_retries=3,
         )
     elif provider == "anthropic":
         # Anthropic Claude
@@ -34,8 +34,8 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
             model=config.model,
             api_key=api_key,
             temperature=config.temperature,
-            timeout=30,
-            max_retries=2,
+            timeout=120,
+            max_retries=3,
             stop=None,
         )
     elif provider == "deepseek":
@@ -45,8 +45,8 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
             api_key=api_key,
             base_url=base_url or "https://api.deepseek.com/v1",
             temperature=config.temperature,
-            timeout=30,
-            max_retries=2,
+            timeout=240,
+            max_retries=3,
         )
     elif provider == "azure_openai":
         # Azure OpenAI 需要额外参数
@@ -58,8 +58,8 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
             azure_endpoint=base_url,
             api_version="2024-02-15-preview",
             temperature=config.temperature,
-            timeout=30,
-            max_retries=2,
+            timeout=120,
+            max_retries=3,
         )
     else:
         raise ValueError(f"不支持的 LLM 提供商: {provider}")
