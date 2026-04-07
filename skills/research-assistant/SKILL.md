@@ -4,6 +4,19 @@ category: research
 description: 研究助手技能，帮助用户进行主题研究、信息搜集和报告撰写
 author: MiniFlow Team
 version: 1.0
+keywords:
+  - 研究
+  - 搜索
+  - 信息
+  - 报告
+  - 调研
+  - 资料
+  - 搜集
+  - 查找
+  - 最新
+  - 进展
+  - 新闻
+  - 文章
 requires:
   - web_search
   - file_write

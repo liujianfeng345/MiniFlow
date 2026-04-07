@@ -13,6 +13,11 @@ from backend.config.config import load_config
 
 logger = logging.getLogger(__name__)
 
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+
 
 class ChatRequest(BaseModel):
     """聊天请求模型"""
@@ -20,6 +25,7 @@ class ChatRequest(BaseModel):
     message: str
     session_id: Optional[str] = None
     stream: Optional[bool] = False
+    skill_selection: Optional[str] = None  # "auto" 或具体的技能名称
 
 
 class ChatResponse(BaseModel):
@@ -58,9 +64,13 @@ async def chat_endpoint(request: ChatRequest):
 
         # 调用 Agent
         logger.info(
-            f"处理聊天请求: session_id={session_id}, message={request.message[:100]}"
+            f"处理聊天请求: session_id={session_id}, message={request.message[:100]}, skill_selection={request.skill_selection}"
         )
-        result = agent.invoke(input_text=request.message, session_id=session_id)
+        result = agent.invoke(
+            input_text=request.message,
+            session_id=session_id,
+            skill_selection=request.skill_selection,
+        )
 
         # 构建响应
         response = ChatResponse(
@@ -87,14 +97,16 @@ async def chat_stream(request: ChatRequest):
     session_id = request.session_id or str(uuid.uuid4())
 
     logger.info(
-        f"处理流式聊天请求: session_id={session_id}, message={request.message[:100]}"
+        f"处理流式聊天请求: session_id={session_id}, message={request.message[:100]}, skill_selection={request.skill_selection}"
     )
 
     async def event_generator():
         try:
             # 使用真正的流式方法
             async for event in agent.stream(
-                input_text=request.message, session_id=session_id
+                input_text=request.message,
+                session_id=session_id,
+                skill_selection=request.skill_selection,
             ):
                 event_type = event.get("type")
                 content = event.get("content")

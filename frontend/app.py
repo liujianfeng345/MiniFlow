@@ -73,10 +73,14 @@ def send_message(message: str, stream: bool = True):
         如果 stream=False，返回完整的响应字典
         如果 stream=True，返回一个生成器，产生流式事件
     """
+    # 获取技能选择
+    skill_selection = st.session_state.selected_skill
+
     data = {
         "message": message,
         "session_id": st.session_state.session_id,
         "stream": stream,
+        "skill_selection": skill_selection,
     }
 
     if stream:
@@ -188,12 +192,17 @@ with st.sidebar:
 
     if st.session_state.skills:
         skill_names = [skill["name"] for skill in st.session_state.skills]
-        selected = st.selectbox("选择技能", options=["无"] + skill_names, index=0)
-        if selected != "无":
+        options = ["无", "自动选择技能"] + skill_names
+        selected = st.selectbox("选择技能", options=options, index=0)
+        if selected == "无":
+            st.session_state.selected_skill = None
+            st.info("未选择技能，Agent将使用所有可用技能")
+        elif selected == "自动选择技能":
+            st.session_state.selected_skill = "auto"
+            st.info("已启用自动技能选择，Agent将根据您的问题自动选择最合适的技能")
+        else:
             st.session_state.selected_skill = selected
             st.info(f"已选择技能: {selected}")
-        else:
-            st.session_state.selected_skill = None
     else:
         st.info("暂无可用技能")
 

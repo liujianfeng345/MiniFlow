@@ -4,6 +4,20 @@ category: development
 description: 代码分析技能，帮助用户分析代码结构、识别问题和提供改进建议
 author: MiniFlow Team
 version: 1.0
+keywords:
+  - 代码
+  - 分析
+  - 审查
+  - 检查
+  - 质量
+  - bug
+  - 错误
+  - 安全
+  - 漏洞
+  - 性能
+  - 优化
+  - 架构
+  - 设计模式
 requires:
   - file_read
   - bash

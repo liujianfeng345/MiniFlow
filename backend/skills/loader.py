@@ -18,6 +18,7 @@ class Skill:
         self.metadata = metadata
         self.content = content
         self.skill_dir = skill_dir
+        self.keywords = metadata.get("keywords", [])
 
     @property
     def description(self) -> str:
@@ -143,3 +144,48 @@ class SkillLoader:
         if not self.skills:
             self.load_all_skills()
         return list(self.skills.keys())
+
+    def find_best_matching_skill(self, user_input: str) -> Optional[str]:
+        """根据用户输入找到最匹配的技能
+
+        Args:
+            user_input: 用户输入文本
+
+        Returns:
+            技能名称，如果没有匹配则返回None
+        """
+        if not self.skills:
+            self.load_all_skills()
+
+        if not self.skills:
+            return None
+
+        # 简单的关键词匹配
+        user_input_lower = user_input.lower()
+        best_match = None
+        best_score = 0
+
+        for skill_name, skill in self.skills.items():
+            score = 0
+
+            # 检查技能关键词
+            for keyword in skill.keywords:
+                if keyword.lower() in user_input_lower:
+                    score += 2
+
+            # 检查技能名称
+            if skill_name.lower() in user_input_lower:
+                score += 3
+
+            # 检查技能描述
+            if skill.description and skill.description.lower() in user_input_lower:
+                score += 1
+
+            if score > best_score:
+                best_score = score
+                best_match = skill_name
+
+        # 设置阈值，避免低质量匹配
+        if best_score >= 2:
+            return best_match
+        return None
