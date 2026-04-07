@@ -366,12 +366,7 @@ class LeadAgent:
 def demo():
     """演示函数，测试 Agent 基本功能"""
     import os
-    import sys
-    from unittest.mock import Mock
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-
     print("=== MiniFlow Agent 演示 ===\n")
-
     # 检查是否有真实的API密钥
     has_api_key = bool(os.getenv("DEEPSEEK_API_KEY"))
 
@@ -381,8 +376,6 @@ def demo():
 
         try:
             # 使用真实LLM
-            from backend.agents.llm_factory import create_llm
-            from backend.config.config import load_config
 
             print("1. 初始化真实LLM Agent...")
             agent = LeadAgent()  # 使用默认配置，包括真实LLM
@@ -415,8 +408,6 @@ def demo():
 
             print("\n4. 测试文件工具集成...")
             # 创建测试文件
-            import tempfile
-            import shutil
             from pathlib import Path
 
             # 获取工作空间目录
@@ -459,74 +450,6 @@ def demo():
 
             traceback.print_exc()
             has_api_key = False  # 强制回退到mock演示
-
-    if not has_api_key:
-        print("未检测到 DEEPSEEK_API_KEY，使用mock LLM进行演示")
-        print("（要使用真实LLM，请设置 DEEPSEEK_API_KEY 环境变量）")
-        print("=" * 50 + "\n")
-
-        # 测试 1: 直接对话（无工具调用）
-        print("测试 1: 直接对话（无工具调用）")
-        mock_llm1 = Mock()
-        mock_llm1.bind_tools = Mock(return_value=mock_llm1)
-        # 模拟 LLM 直接返回响应
-        mock_llm1.invoke = Mock(
-            return_value=AIMessage(content="你好，我是MiniFlow助手！")
-        )
-
-        agent1 = LeadAgent(llm=mock_llm1)
-        result1 = agent1.invoke("Hello")
-        print(f"用户输入: Hello")
-        print(f"Agent 响应: {result1['response']}")
-        print(f"工具调用次数: {len(result1['tool_calls'])}")
-        print("✓ 测试 1 通过\n")
-
-        # 测试 2: 工具调用场景
-        print("测试 2: 工具调用场景")
-        mock_llm2 = Mock()
-        mock_llm2.bind_tools = Mock(return_value=mock_llm2)
-
-        # 使用 side_effect 模拟两次不同的 LLM 响应
-        def mock_invoke(messages):
-            # 检查消息列表
-            if len(messages) == 1 and isinstance(messages[0], HumanMessage):
-                # 第一次调用，返回工具调用
-                return AIMessage(
-                    content="我将为您读取文件",
-                    tool_calls=[
-                        {
-                            "name": "mock_file_read",
-                            "args": {"path": "test.txt"},
-                            "id": "tool_call_123",
-                        }
-                    ],
-                )
-            elif len(messages) > 1 and any(
-                isinstance(m, ToolMessage) for m in messages
-            ):
-                # 第二次调用（包含 ToolMessage），返回最终响应
-                return AIMessage(
-                    content="文件读取完成，内容为：Mock: 读取文件 test.txt 的内容（这是模拟响应）"
-                )
-            else:
-                # 默认响应
-                return AIMessage(content="处理完成")
-
-        mock_llm2.invoke = Mock(side_effect=mock_invoke)
-
-        agent2 = LeadAgent(llm=mock_llm2)
-        result2 = agent2.invoke("请读取test.txt文件")
-        print(f"用户输入: 请读取test.txt文件")
-        print(f"Agent 响应: {result2['response']}")
-        print(f"工具调用: {result2['tool_calls']}")
-        print("✓ 测试 2 通过\n")
-
-        print("演示完成！所有测试通过。")
-        print("\n验证结果：")
-        print("- Agent 能够处理用户输入并生成响应")
-        print("- Agent 能够调用 mock 工具并处理工具响应")
-        print("- LangGraph 工作流正常循环")
-
 
 if __name__ == "__main__":
     demo()
