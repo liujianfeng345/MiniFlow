@@ -132,15 +132,15 @@ class LeadAgent:
         enhanced_messages = self._prepare_messages_with_skills(messages)
 
         # 添加记忆上下文（如果启用）
-        if state["memory"].get("enabled") and state["memory"].get("middleware"):
-            memory_middleware = state["memory"]["middleware"]
+        if state["memory"].get("enabled") and state["memory"].get("instance"):
+            memory_instance = state["memory"]["instance"]
             # 从最后一条用户消息中提取查询文本
             user_messages = [msg for msg in messages if isinstance(msg, HumanMessage)]
             if user_messages:
                 last_user_message = user_messages[-1].content
-                # 检索相关记忆
+                # 检索相关记忆（使用同步search方法）
                 try:
-                    memories = memory_middleware.search_memory_async(last_user_message)
+                    memories = memory_instance.search(last_user_message)
                     # 格式化记忆上下文
                     if memories:
                         memory_text = "相关记忆:\n"
