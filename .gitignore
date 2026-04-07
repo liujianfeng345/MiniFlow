@@ -62,3 +62,6 @@ logs/
 
 # OpenCode
 .opencode
+
+chroma_db/
+workspace/
