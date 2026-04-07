@@ -6,7 +6,8 @@ import streamlit as st
 import requests
 import json
 import uuid
-from typing import Optional
+import re
+from typing import Optional, Generator, Dict, Any
 
 # 配置
 API_BASE_URL = "http://localhost:8000"
@@ -61,8 +62,17 @@ def load_skills():
         st.session_state.skills = result["skills"]
 
 
-def send_message(message: str, stream: bool = False):
-    """发送消息到 Agent"""
+def send_message(message: str, stream: bool = True):
+    """发送消息到 Agent
+
+    Args:
+        message: 用户消息
+        stream: 是否使用流式响应，默认为 True
+
+    Returns:
+        如果 stream=False，返回完整的响应字典
+        如果 stream=True，返回一个生成器，产生流式事件
+    """
     data = {
         "message": message,
         "session_id": st.session_state.session_id,
@@ -70,13 +80,50 @@ def send_message(message: str, stream: bool = False):
     }
 
     if stream:
-        # 流式响应（暂未实现完整）
+        # 流式响应
         endpoint = "/chat/stream"
-    else:
-        endpoint = "/chat"
 
-    result = call_api(endpoint, method="POST", data=data)
-    return result
+        def stream_generator():
+            """流式响应生成器"""
+            url = f"{API_BASE_URL}{endpoint}"
+            try:
+                with requests.post(url, json=data, stream=True) as response:
+                    response.raise_for_status()
+
+                    # 解析 SSE 格式
+                    buffer = ""
+                    for chunk in response.iter_content(
+                        chunk_size=1024, decode_unicode=True
+                    ):
+                        if chunk:
+                            buffer += chunk
+                            # 分割 SSE 事件
+                            while "\n\n" in buffer:
+                                event_data, buffer = buffer.split("\n\n", 1)
+
+                                # 提取 data: 前缀
+                                if event_data.startswith("data: "):
+                                    event_json = event_data[6:]  # 去掉 "data: "
+                                    try:
+                                        event = json.loads(event_json)
+                                        yield event
+                                    except json.JSONDecodeError:
+                                        continue
+
+            except requests.exceptions.RequestException as e:
+                yield {
+                    "type": "error",
+                    "content": f"流式请求失败: {str(e)}",
+                    "session_id": st.session_state.session_id,
+                    "done": True,
+                }
+
+        return stream_generator()
+    else:
+        # 非流式响应
+        endpoint = "/chat"
+        result = call_api(endpoint, method="POST", data=data)
+        return result
 
 
 def upload_files(files):
@@ -229,29 +276,99 @@ if prompt := st.chat_input("输入您的消息..."):
     with st.chat_message("assistant"):
         message_placeholder = st.empty()
 
-        # 发送请求
-        result = send_message(prompt)
+        # 发送请求（默认使用流式）
+        result = send_message(prompt, stream=True)
 
         if result:
-            response = result.get("response", "未收到响应")
-            tool_calls = result.get("tool_calls", [])
+            # 初始化变量
+            full_response = ""
+            tool_calls = []
+            memory_used = False
+            error_occurred = False
 
-            # 显示助手响应
-            message_placeholder.markdown(response)
+            # 检查返回的是生成器（流式）还是字典（非流式）
+            if hasattr(result, "__iter__") and not isinstance(result, dict):
+                # 流式响应：遍历事件
+                for event in result:
+                    event_type = event.get("type")
+                    content = event.get("content")
+                    done = event.get("done", False)
 
-            # 更新聊天历史
-            st.session_state.chat_history[-1]["assistant"] = response
-            st.session_state.chat_history[-1]["tool_calls"] = tool_calls
+                    if event_type == "text":
+                        # 文本流式块
+                        full_response += content
+                        message_placeholder.markdown(full_response + "▌")
 
-            # 显示工具调用
-            if tool_calls:
-                with st.expander("工具调用详情"):
-                    for tool in tool_calls:
-                        st.code(f"{tool['name']}({tool['args']})")
+                    elif event_type == "tool_call":
+                        # 工具调用事件
+                        if isinstance(content, dict):
+                            tool_calls.append(
+                                {
+                                    "name": content.get("name"),
+                                    "args": content.get("args"),
+                                }
+                            )
+                            # 可以显示工具调用通知
+                            st.caption(f"🛠️ 调用工具: {content.get('name')}")
 
-            # 显示记忆使用情况
-            if result.get("memory_used"):
-                st.caption("ℹ️ 使用了相关记忆")
+                    elif event_type == "tool_result":
+                        # 工具结果事件
+                        if isinstance(content, dict):
+                            st.caption(f"✅ 工具 {content.get('name')} 执行完成")
+
+                    elif event_type == "complete":
+                        # 完成事件，包含最终响应和工具调用
+                        if isinstance(content, dict):
+                            final_response = content.get("response", "")
+                            if final_response and not full_response:
+                                full_response = final_response
+                                message_placeholder.markdown(full_response)
+                            final_tool_calls = content.get("tool_calls", [])
+                            if final_tool_calls:
+                                tool_calls = final_tool_calls
+
+                    elif event_type == "error":
+                        # 错误事件
+                        message_placeholder.error(f"错误: {content}")
+                        error_occurred = True
+                        break
+
+                    elif event_type == "start":
+                        # 开始事件
+                        st.caption("🔄 开始处理...")
+
+                    # 如果事件标记为完成，结束流
+                    if done:
+                        break
+
+                # 移除光标
+                if not error_occurred:
+                    message_placeholder.markdown(full_response)
+
+            else:
+                # 非流式响应（向后兼容）
+                response = result.get("response", "未收到响应")
+                tool_calls = result.get("tool_calls", [])
+                memory_used = result.get("memory_used", False)
+
+                # 显示助手响应
+                message_placeholder.markdown(response)
+                full_response = response
+
+            # 更新聊天历史（除非发生错误）
+            if not error_occurred:
+                st.session_state.chat_history[-1]["assistant"] = full_response
+                st.session_state.chat_history[-1]["tool_calls"] = tool_calls
+
+                # 显示工具调用
+                if tool_calls:
+                    with st.expander("工具调用详情"):
+                        for tool in tool_calls:
+                            st.code(f"{tool['name']}({tool['args']})")
+
+                # 显示记忆使用情况
+                if memory_used:
+                    st.caption("ℹ️ 使用了相关记忆")
         else:
             message_placeholder.error("请求失败，请检查后端服务")
 
