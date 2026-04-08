@@ -40,6 +40,7 @@ tools:
   # Bash 工具配置
   bash:
     allowed_commands: ["ls", "cat", "echo", "grep", "find", "python", "pip", "mkdir", "cp", "mv"]
+    blacklisted_commands: ["rm", "sudo", "dd", "shutdown", "reboot", "halt", "poweroff", "init", "kill", "killall", "pkill", "chmod", "chown", "chroot", "mount", "umount", "iptables", "ufw", "useradd", "userdel", "groupadd", "groupdel", "passwd", "visudo"]
     timeout_seconds: 10
   # 网页搜索配置
   web_search:

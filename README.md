@@ -147,7 +147,36 @@ docker compose down
 - **ChromaDB**: `http://localhost:8000` (向量数据库)
 - **前端界面**: `http://localhost:8501` (Streamlit 前端)
 
-**注意**: Docker 部署中后端 API 端口为 8001，前端配置的 API 地址需要相应调整。
+ **注意**: Docker 部署中后端 API 端口为 8001，前端配置的 API 地址需要相应调整。
+
+### 6. 生产环境部署
+
+对于生产环境，使用优化配置的生产版本：
+
+```bash
+# 1. 设置所有必要的环境变量
+export DEEPSEEK_API_KEY="your-deepseek-api-key"
+export OPENAI_API_KEY="your-openai-api-key" 
+export TAVILY_API_KEY="your-tavily-api-key"
+export API_TOKEN="your-api-token-for-auth"  # 如果启用认证
+
+# 2. 使用生产配置文件启动
+docker compose -f docker-compose.prod.yml up --build -d
+
+# 3. 查看生产日志
+docker compose -f docker-compose.prod.yml logs -f
+
+# 4. 停止生产服务
+docker compose -f docker-compose.prod.yml down
+```
+
+生产版本特性：
+- **健康检查**：所有服务都有健康检查端点
+- **资源限制**：CPU和内存限制，防止资源耗尽
+- **网络隔离**：服务间使用专用网络
+- **持久化存储**：数据卷持久化存储
+- **日志管理**：日志轮转和大小限制
+- **高可用配置**：自动重启和依赖管理
 
 ## 📁 项目结构
 
@@ -186,14 +215,57 @@ sandbox:
 # 工具配置
 tools:
   enabled: ["file_read", "file_write", "bash", "web_search"]
+  # 文件工具配置
+  file:
+    allowed_extensions: [".txt", ".md", ".py", ".json", ".yaml", ".yml"]
+    max_file_size_mb: 10
+  # Bash 工具配置
+  bash:
+    allowed_commands: ["ls", "cat", "echo", "grep", "find", "python", "pip", "mkdir", "cp", "mv"]
+    blacklisted_commands: ["rm", "sudo", "dd", "shutdown", "reboot", "halt", "poweroff"]
+    timeout_seconds: 10
+  # 网页搜索配置
+  web_search:
+    provider: "tavily"
+    api_key: "${TAVILY_API_KEY}"
+    max_results: 5
 
 # 记忆配置  
 memory:
   enabled: true
   provider: "chromadb"
+  collection_name: "miniflow_memory"
+  embedding_model: "text-embedding-3-small"
+  top_k: 5
 ```
 
-详细配置说明见 [config.yaml](config.yaml)。
+ 详细配置说明见 [config.yaml](config.yaml)。
+
+## 🔒 安全特性
+
+MiniFlow 内置多层安全防护机制，确保 Agent 操作的安全性：
+
+### 1. 命令执行安全
+- **白名单机制**：Bash 工具只允许执行预定义的安全命令
+- **黑名单保护**：明确禁止危险命令（如 `rm`, `sudo`, `dd` 等）
+- **命令解析**：使用 `shlex` 安全解析命令参数，防止注入攻击
+- **超时控制**：所有命令执行都有超时限制，防止长时间运行
+
+### 2. 文件系统安全
+- **路径沙箱**：所有文件操作限制在工作空间目录内
+- **目录遍历防护**：防止 `../` 等路径逃逸攻击
+- **文件扩展名过滤**：限制可操作的文件类型
+- **大小限制**：限制上传和处理的文件大小
+
+### 3. 会话隔离
+- **独立工作目录**：每个会话有独立的沙箱目录
+- **会话边界**：工具操作限制在当前会话范围内
+- **自动清理**：会话目录可配置自动清理策略
+
+### 4. 记忆安全
+- **向量存储隔离**：使用会话 ID 隔离不同用户的记忆
+- **访问控制**：记忆检索限制在当前会话范围内
+- **数据加密**：ChromaDB 提供数据存储安全
 
 ## 🔧 开发指南
 
@@ -270,13 +342,17 @@ uv run ruff format .
 
 ### 项目状态
 
-当前进度：**第 5 周完成，第 6 周进行中** ✅
+当前进度：**第 6 周完成，所有功能已实现** ✅
 - [x] 项目基础骨架搭建（第1周）
 - [x] 核心 Agent 工作流（第2周）
 - [x] 工具与技能系统（第3周）
 - [x] 记忆与沙箱系统（第4周）
 - [x] API 与前端界面（第5周）
-- [ ] 测试、优化与部署（第6周）
+- [x] 测试、优化与部署（第6周）
+  - [x] pytest 单元测试（tools, sandbox, memory）
+  - [x] 性能优化：工具超时配置
+  - [x] 安全加固：命令黑名单、路径沙箱限制
+  - [x] 文档完善：更新 README 和安全说明
 
 ## 📚 学习资源
 

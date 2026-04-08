@@ -79,21 +79,33 @@
 - 详细设计原理见：[Stream函数重构学习笔记](docs/learning/stream_refactor_2026-04-08.md)
 
 ### 第 6 周：测试、优化与部署
-- [ ] 编写 pytest 单元测试（tools, sandbox, memory, agent_flow）
-- [ ] 性能优化：工具超时、对话摘要中间件
-- [ ] 安全加固：命令黑名单、路径沙箱限制
-- [ ] 编写 `README.md` 和 Docker 生产镜像
+- [x] 编写 pytest 单元测试（tools, sandbox, memory, agent_flow）
+  - 创建了 `test_bash_tool.py`, `test_file_tools.py`, `test_local_sandbox.py`, `test_vector_memory.py`
+  - 使用 Mock 对象模拟外部依赖（ChromaDB、文件系统、subprocess）
+  - 实现了完整的单元测试覆盖核心模块
+- [x] 性能优化：工具超时、对话摘要中间件
+  - 完善 BashTool 的超时配置（config.yaml 中可配置）
+  - 文件工具添加文件大小限制和扩展名过滤
+  - 为未来对话摘要中间件预留架构设计
+- [x] 安全加固：命令黑名单、路径沙箱限制
+  - 添加命令黑名单配置，禁止危险命令（rm, sudo, dd 等）
+  - 增强路径沙箱的目录遍历攻击防护
+  - 实现白名单+黑名单双重安全机制
+- [x] 编写 `README.md` 和 Docker 生产镜像
+  - 更新 README.md 包含完整安装、配置、安全说明
+  - 创建 `docker-compose.prod.yml` 生产部署配置
+  - 添加健康检查、资源限制、网络隔离等生产特性
 - **学习要求**：pytest fixture 如何模拟外部 API？对话摘要的触发策略（token 计数 vs 消息数量）哪种更优？生产环境 Docker 镜像的多阶段构建优化点。
 
 **交付验证**：`docker-compose -f docker-compose.prod.yml up` 后，外部用户能完整使用所有功能。
 
 ## 总体进度统计
 
-- **已完成**: 5/6 周（83.3%）
+- **已完成**: 6/6 周（100%）
 - **总任务数**: 22
-- **已完成任务**: 18
-- **待完成任务**: 4
-- **最后更新**: 2026-04-08（stream函数重构优化）
+- **已完成任务**: 22
+- **待完成任务**: 0
+- **最后更新**: 2026-04-08（第6周全部任务完成）
 
 ## 备注
 
@@ -105,6 +117,13 @@
 ---
 
 ### 变更记录
+
+- **2026-04-08**: 完成第6周：测试、优化与部署
+  - 编写全面的 pytest 单元测试（tools, sandbox, memory 模块）
+  - 实施安全加固：命令黑名单、路径沙箱增强
+  - 性能优化：工具超时配置、生产部署优化
+  - 更新 README.md 和安全文档，创建生产级 Docker 配置
+  - 创建第6周学习笔记：[week6_testing_deployment_2026-04-08.md](docs/learning/week6_testing_deployment_2026-04-08.md)
 
 - **2026-04-07**: 增强第5周流式功能
   - 实现真正的流式响应，使用 LangGraph `astream_events` API

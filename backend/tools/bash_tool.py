@@ -29,11 +29,32 @@ class BashTool(BaseTool):
         # 加载配置
         config = load_config()
 
-        # 检查命令是否在白名单中
+        # 检查命令是否允许执行
         if not self._is_command_allowed(command, config):
+            # 获取配置
             allowed = config.tools.bash.get(
                 "allowed_commands", ["ls", "cat", "echo", "grep", "find", "python"]
             )
+            blacklisted = config.tools.bash.get(
+                "blacklisted_commands",
+                ["rm", "sudo", "dd", "shutdown", "reboot", "halt"],
+            )
+
+            # 检查是否在黑名单中
+            try:
+                parts = shlex.split(command)
+                if parts and parts[0] in blacklisted:
+                    return f"错误: 命令 '{command}' 在黑名单中，禁止执行。"
+            except:
+                # 如果解析失败，进行简单检查
+                for blacklisted_cmd in blacklisted:
+                    if (
+                        command.startswith(blacklisted_cmd + " ")
+                        or command == blacklisted_cmd
+                    ):
+                        return f"错误: 命令 '{command}' 在黑名单中，禁止执行。"
+
+            # 如果不在黑名单，则是不在白名单
             return (
                 f"错误: 命令 '{command}' 不在白名单中。允许的命令: {', '.join(allowed)}"
             )
@@ -76,7 +97,12 @@ class BashTool(BaseTool):
             return f"错误: 执行命令时出错: {str(e)}"
 
     def _is_command_allowed(self, command: str, config) -> bool:
-        """检查命令是否在白名单中"""
+        """检查命令是否允许执行"""
+        # 获取黑名单命令
+        blacklisted_commands = config.tools.bash.get(
+            "blacklisted_commands", ["rm", "sudo", "dd", "shutdown", "reboot", "halt"]
+        )
+
         # 获取白名单命令
         allowed_commands = config.tools.bash.get(
             "allowed_commands", ["ls", "cat", "echo", "grep", "find", "python"]
@@ -90,10 +116,20 @@ class BashTool(BaseTool):
                 return False
             cmd_name = parts[0]
 
+            # 首先检查黑名单（安全第一）
+            if cmd_name in blacklisted_commands:
+                return False
+
             # 检查命令是否在白名单中
             return cmd_name in allowed_commands
         except:
             # 如果解析失败，进行简单检查
+            # 先检查黑名单
+            for blacklisted in blacklisted_commands:
+                if command.startswith(blacklisted + " ") or command == blacklisted:
+                    return False
+
+            # 再检查白名单
             for allowed in allowed_commands:
                 if command.startswith(allowed + " ") or command == allowed:
                     return True
