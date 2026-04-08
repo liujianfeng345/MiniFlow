@@ -1,6 +1,7 @@
 import asyncio
 from typing import Dict, Any, Literal, Sequence, Optional, List
 from langgraph.graph import StateGraph, END
+from langgraph.graph.state import State
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langchain_core.runnables import RunnableConfig
@@ -380,9 +381,30 @@ class LeadAgent:
 
                 # 处理 LLM 开始事件
                 if event_type == "on_chain_start":
-                    result = self._handle_stream_start_event(event, session_id)
-                    if result:
-                        yield result
+                    if event.get("name") == "agent":
+                        result = self._handle_stream_start_event(event, session_id)
+                        if result:
+                            yield result
+                    elif event.get("name") == "tools":
+                        # 处理所有工具调用，为每个工具调用生成 tool_call 事件
+                        input_state = event.get("data", {}).get("input", {})
+                        messages = input_state.get("messages", [])
+                        if messages:
+                            last_message = messages[-1]
+                            tool_calls_list = getattr(last_message, "tool_calls", [])
+                            for i, tool_call in enumerate(tool_calls_list):
+                                tool_name = tool_call.get("name", "unknown")
+                                tool_args = tool_call.get("args", {})
+                                yield {
+                                    "type": "tool_call",
+                                    "content": {
+                                        "name": tool_name,
+                                        "args": tool_args,
+                                        "id": f"tool_call_{len(tool_calls) + i}",
+                                    },
+                                    "session_id": session_id,
+                                    "done": False,
+                                }
 
                 # 处理 LLM 流式令牌
                 elif event_type == "on_chat_model_stream":
@@ -391,8 +413,62 @@ class LeadAgent:
                         yield result
 
                 # 处理 LLM 结束事件
-                elif event_type == "on_chain_end" and event.get("name") == "agent":
-                    self._handle_agent_end_event(event, ai_responses)
+                elif event_type == "on_chain_end":
+                    if event.get("name") == "agent":
+                        self._handle_agent_end_event(event, ai_responses)
+                    elif event.get("name") == "tools":
+                        # 处理所有工具结果，为每个工具结果生成 tool_result 事件
+                        output_state = event.get("data", {}).get("output", {})
+                        messages = output_state.get("messages", [])
+                        if not messages:
+                            continue
+
+                        # 查找所有 ToolMessage
+                        tool_messages = [
+                            msg for msg in messages if hasattr(msg, "tool_call_id")
+                        ]
+                        if not tool_messages:
+                            continue
+
+                        # 获取输入状态中的工具调用
+                        input_state = event.get("data", {}).get("input", {})
+                        input_messages = input_state.get("messages", [])
+                        input_tool_calls = []
+                        if input_messages:
+                            last_input_message = input_messages[-1]
+                            input_tool_calls = getattr(
+                                last_input_message, "tool_calls", []
+                            )
+
+                        # 匹配工具调用和工具结果
+                        for tool_message in tool_messages:
+                            tool_name = getattr(tool_message, "name", "unknown")
+                            tool_result = str(getattr(tool_message, "content", ""))
+
+                            # 查找对应的工具调用参数
+                            tool_args = {}
+                            for tool_call in input_tool_calls:
+                                if tool_call.get("name") == tool_name:
+                                    tool_args = tool_call.get("args", {})
+                                    break
+
+                            # 收集工具调用信息
+                            tool_calls.append(
+                                {
+                                    "name": tool_name,
+                                    "args": tool_args,
+                                }
+                            )
+
+                            yield {
+                                "type": "tool_result",
+                                "content": {
+                                    "name": tool_name,
+                                    "result": tool_result[:500],  # 限制长度
+                                },
+                                "session_id": session_id,
+                                "done": False,
+                            }
 
                 # 处理工具调用事件
                 elif event_type == "on_tool_start":
@@ -405,6 +481,8 @@ class LeadAgent:
                 # 处理工具结果事件
                 elif event_type == "on_tool_end":
                     result = self._handle_tool_end_event(event, session_id, tool_calls)
+                    print(f"工具结果: {result}")
+                    print(f"tool_calls: {tool_calls}")
                     if result:
                         yield result
 
@@ -431,95 +509,5 @@ class LeadAgent:
         yield self._create_complete_event(session_id, ai_responses, tool_calls)
 
 
-def demo():
-    """演示函数，测试 Agent 基本功能"""
-    import os
-
-    print("=== MiniFlow Agent 演示 ===\n")
-    # 检查是否有真实的API密钥
-    has_api_key = bool(os.getenv("DEEPSEEK_API_KEY"))
-
-    if has_api_key:
-        print("检测到 DEEPSEEK_API_KEY，使用真实LLM进行演示")
-        print("=" * 50 + "\n")
-
-        try:
-            # 使用真实LLM
-
-            print("1. 初始化真实LLM Agent...")
-            agent = LeadAgent()  # 使用默认配置，包括真实LLM
-
-            print(f"   技能启用: {agent.skills_enabled}")
-            print(f"   工具数量: {len(agent.tools)}")
-
-            # 显示加载的工具
-            if agent.tools:
-                print("   加载的工具:")
-                for tool in agent.tools:
-                    print(f"    - {tool.name}")
-
-            print("\n2. 测试简单对话...")
-            result = agent.invoke("你好，请介绍一下你自己")
-            print(f"   用户输入: 你好，请介绍一下你自己")
-            print(f"   Agent响应: {result['response'][:100]}...")
-            print(f"   工具调用次数: {len(result['tool_calls'])}")
-
-            print("\n3. 测试技能系统...")
-            if (
-                agent.skills_enabled
-                and hasattr(agent, "skill_loader")
-                and agent.skill_loader
-            ):
-                skills = agent.skill_loader.skills
-                print(f"   已加载技能: {len(skills)} 个")
-                for skill_name in skills.keys():
-                    print(f"    - {skill_name}")
-
-            print("\n4. 测试文件工具集成...")
-            # 创建测试文件
-            from pathlib import Path
-
-            # 获取工作空间目录
-            workspace_dir = Path("workspace")
-            workspace_dir.mkdir(exist_ok=True)
-            test_file = workspace_dir / "demo_test.txt"
-            test_file.write_text("这是演示测试文件内容\n第二行测试", encoding="utf-8")
-
-            result = agent.invoke(f"请读取文件 {test_file.name} 的内容")
-            print(f"   用户输入: 请读取文件 {test_file.name} 的内容")
-
-            file_tool_called = any(
-                tool_call.get("name") == "file_read"
-                for tool_call in result["tool_calls"]
-            )
-            if file_tool_called:
-                print(f"   文件工具被调用: 是")
-                print(f"   Agent响应: {result['response'][:150]}...")
-            else:
-                print(f"   文件工具被调用: 否")
-                print(f"   工具调用: {result['tool_calls']}")
-
-            # 清理测试文件
-            if test_file.exists():
-                test_file.unlink()
-
-            print("\n演示完成！真实LLM测试通过。")
-            print("\n验证结果：")
-            print("- Agent 能够使用真实LLM进行对话")
-            print("- Agent 能够加载技能系统")
-            print("- Agent 能够调用文件工具")
-            print("- LangGraph 工作流正常循环")
-
-            return
-
-        except Exception as e:
-            print(f"真实LLM演示失败: {e}")
-            print("回退到mock演示...\n")
-            import traceback
-
-            traceback.print_exc()
-            has_api_key = False  # 强制回退到mock演示
-
-
 if __name__ == "__main__":
-    demo()
+    pass

@@ -118,6 +118,13 @@
 
 ### 变更记录
 
+- **2026-04-08**: 修复流式工具调用事件问题
+  - 在 `lead_agent.py` 的 `stream` 函数中，`on_tool_end` 事件未触发，导致前端无法显示使用的工具
+  - 问题原因：工具调用发生在 `tools` 节点内部，触发的是 `on_chain_end` 事件（`name="tools"`），而非 `on_tool_end` 事件
+  - 解决方案：在 `on_chain_start` 和 `on_chain_end` 事件中处理工具调用信息，为每个工具调用生成 `tool_call` 和 `tool_result` 事件
+  - 移除未使用的辅助函数，保持代码简洁
+  - 创建学习笔记：[tool_event_fix_2026-04-08.md](docs/learning/tool_event_fix_2026-04-08.md)
+
 - **2026-04-08**: 完成第6周：测试、优化与部署
   - 编写全面的 pytest 单元测试（tools, sandbox, memory 模块）
   - 实施安全加固：命令黑名单、路径沙箱增强
