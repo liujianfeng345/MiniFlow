@@ -31,6 +31,7 @@ async def upload_files(
 ):
     """上传文件到沙箱工作空间"""
     try:
+        print(f"上传文件请求: session_id={session_id}, files={files}")
         config = load_config()
 
         # 生成或使用提供的会话ID

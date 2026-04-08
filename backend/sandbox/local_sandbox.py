@@ -87,27 +87,37 @@ class LocalSandbox:
         if isinstance(relative_path, str):
             relative_path = Path(relative_path)
 
-        # 标准化路径，防止目录遍历
-        normalized = relative_path.resolve()
+        # 检查是否为绝对路径
+        if relative_path.is_absolute():
+            raise ValueError(f"路径 '{relative_path}' 必须是相对路径，不能是绝对路径")
 
-        # 确保路径在会话目录内
-        try:
-            # 使用 os.path.commonpath 检查路径包含关系
-            abs_path = (self.session_dir / normalized).resolve()
-            common_path = os.path.commonpath(
-                [str(abs_path), str(self.session_dir.resolve())]
-            )
+        # 检查路径遍历攻击（如 ../../etc/passwd）
+        # 规范化路径，解析 . 和 ..
+        normalized = relative_path.absolute()
 
-            if common_path != str(self.session_dir.resolve()):
-                raise ValueError(f"路径 '{relative_path}' 试图逃逸沙箱目录")
-        except ValueError:
-            # 在某些情况下，路径可能无法解析，使用备用检查
-            abs_path = self.session_dir / normalized
-            abs_parts = abs_path.resolve().parts
-            session_parts = self.session_dir.resolve().parts
+        # 检查规范化后的路径是否包含父目录引用
+        # 通过检查relative_path的parts是否包含'..'
+        if ".." in relative_path.parts:
+            # 进一步检查是否试图逃逸沙箱
+            # 计算最终路径
+            abs_path = (self.session_dir / relative_path).resolve()
+            session_abs = self.session_dir.resolve()
 
-            if abs_parts[: len(session_parts)] != session_parts:
-                raise ValueError(f"路径 '{relative_path}' 试图逃逸沙箱目录")
+            # 确保绝对路径在会话目录内
+            try:
+                # 使用os.path.commonpath检查
+                common_path = os.path.commonpath([str(abs_path), str(session_abs)])
+                if common_path != str(session_abs):
+                    raise ValueError(f"路径 '{relative_path}' 试图逃逸沙箱目录")
+            except (ValueError, Exception):
+                # 备用检查：比较路径组件
+                abs_parts = abs_path.parts
+                session_parts = session_abs.parts
+                if abs_parts[: len(session_parts)] != session_parts:
+                    raise ValueError(f"路径 '{relative_path}' 试图逃逸沙箱目录")
+        else:
+            # 没有..，直接构建路径
+            abs_path = (self.session_dir / relative_path).resolve()
 
         # 更新访问时间
         self._update_access()

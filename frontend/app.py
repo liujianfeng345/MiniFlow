@@ -131,25 +131,41 @@ def send_message(message: str, stream: bool = True):
 
 
 def upload_files(files):
-    """上传文件"""
+    """上传文件到后端沙箱"""
     if not files:
         return None
 
     try:
-        # 注意：Streamlit 的文件上传器返回的是 BytesIO 对象
-        # 这里简化处理，实际需要转换为 UploadFile 格式
-        st.warning("文件上传功能需要进一步实现，当前为演示")
+        url = f"{API_BASE_URL}/upload/"
 
-        # 模拟上传成功
-        st.session_state.uploaded_files.extend([f.name for f in files])
-        return {
-            "success": True,
-            "session_id": st.session_state.session_id,
-            "files": [f.name for f in files],
-            "message": f"成功上传 {len(files)} 个文件（演示模式）",
-        }
+        # 构建multipart/form-data请求
+        files_data = []
+        for file in files:
+            # Streamlit返回的是BytesIO对象，需要读取内容
+            file_content = file.getvalue()
+            # 使用原文件名
+            files_data.append(("files", (file.name, file_content, file.type)))
+
+        # 添加session_id作为查询参数
+        params = {"session_id": st.session_state.session_id}
+
+        # 发送请求
+        response = requests.post(url, files=files_data, params=params)
+        response.raise_for_status()
+
+        result = response.json()
+
+        # 更新已上传文件列表
+        if result.get("success") and "files" in result:
+            st.session_state.uploaded_files.extend(result["files"])
+
+        return result
+
+    except requests.exceptions.RequestException as e:
+        st.error(f"文件上传失败: {str(e)}")
+        return None
     except Exception as e:
-        st.error(f"文件上传失败: {e}")
+        st.error(f"文件上传处理出错: {e}")
         return None
 
 
