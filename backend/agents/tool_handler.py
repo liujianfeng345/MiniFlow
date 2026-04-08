@@ -39,7 +39,7 @@ class ToolHandler:
         """处理所有工具调用"""
         last_message = messages[-1]
         tool_messages = []
-        
+        print(f"处理工具调用: {last_message.tool_calls}")
         for tool_call in last_message.tool_calls:
             tool_message = self._process_single_tool_call(tool_call, state)
             if tool_message:
@@ -74,7 +74,7 @@ class ToolHandler:
     def _invoke_tool_with_sandbox(self, tool: BaseTool, args: Dict[str, Any], state: AgentState) -> Any:
         """调用工具，处理沙箱参数"""
         sandbox = state.get("sandbox")
-        
+        print(f"调用工具: {tool.name}, 参数: {args}")
         # 检查是否需要沙箱参数
         if sandbox and tool.name in ["file_read", "file_write", "bash"]:
             return self._invoke_sandbox_tool(tool, args, sandbox)

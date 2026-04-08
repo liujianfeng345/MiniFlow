@@ -1,7 +1,8 @@
 import asyncio
 from typing import Dict, Any, Literal, Sequence, Optional, List
 from langgraph.graph import StateGraph, END
-from langgraph.graph.state import State
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.typing import ContextT, InputT, NodeInputT, OutputT, StateT
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langchain_core.runnables import RunnableConfig
@@ -24,7 +25,7 @@ class LeadAgent:
         self.config = load_config(config_path)
         self.llm = llm or create_llm(self.config.llm)
         self.tools: Sequence[BaseTool] = []
-        self._graph: Any = None
+        self._graph: CompiledStateGraph[StateT, ContextT, InputT, OutputT] = None
         self.skill_loader: Optional[SkillLoader] = None
         self.skills_enabled: bool = self.config.skills.enabled
         self.memory_enabled: bool = self.config.memory.enabled

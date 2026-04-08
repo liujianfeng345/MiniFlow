@@ -69,3 +69,4 @@ workspace/
 # Environment and test files
 .env
 test_*.py
+test.txt
