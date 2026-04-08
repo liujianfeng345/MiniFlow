@@ -205,6 +205,137 @@ class LeadAgent:
             else [],
         }
 
+    def _handle_stream_start_event(
+        self, event: Dict[str, Any], session_id: Optional[str]
+    ) -> Optional[Dict[str, Any]]:
+        """处理流式处理的开始事件"""
+        if event.get("name") == "agent":
+            return {
+                "type": "start",
+                "content": "开始处理",
+                "session_id": session_id,
+                "done": False,
+            }
+        return None
+
+    def _handle_llm_stream_event(
+        self, event: Dict[str, Any], session_id: Optional[str]
+    ) -> Optional[Dict[str, Any]]:
+        """处理LLM流式令牌事件"""
+        if "chunk" in event["data"]:
+            chunk = event["data"]["chunk"]
+            if hasattr(chunk, "content") and chunk.content:
+                # content可能是字符串或字符串列表，统一为字符串
+                content = chunk.content
+                if isinstance(content, list):
+                    content = "".join(str(item) for item in content if item)
+                return {
+                    "type": "text",
+                    "content": content,
+                    "session_id": session_id,
+                    "done": False,
+                }
+        return None
+
+    def _handle_agent_end_event(
+        self, event: Dict[str, Any], ai_responses: List[str]
+    ) -> None:
+        """处理Agent结束事件，提取AI响应"""
+        if "output" in event["data"]:
+            output = event["data"]["output"]
+            if isinstance(output, dict) and "messages" in output:
+                messages = output["messages"]
+                last_message = messages[-1] if messages else None
+                if isinstance(last_message, AIMessage):
+                    # 将AIMessage.content转换为字符串
+                    content = last_message.content
+                    if isinstance(content, list):
+                        content = "".join(str(item) for item in content if item)
+                    elif not isinstance(content, str):
+                        content = str(content)
+                    ai_responses.append(content)
+
+    def _handle_tool_start_event(
+        self, event: Dict[str, Any], session_id: Optional[str], tool_calls_count: int
+    ) -> Dict[str, Any]:
+        """处理工具调用开始事件"""
+        tool_name = event.get("name", "unknown")
+        tool_input = event.get("data", {}).get("input", {})
+
+        return {
+            "type": "tool_call",
+            "content": {
+                "name": tool_name,
+                "args": tool_input,
+                "id": f"tool_call_{tool_calls_count}",
+            },
+            "session_id": session_id,
+            "done": False,
+        }
+
+    def _handle_tool_end_event(
+        self, event: Dict[str, Any], session_id: Optional[str], tool_calls: List[Dict]
+    ) -> Dict[str, Any]:
+        """处理工具调用结束事件，返回结果事件并收集工具调用信息"""
+        tool_name = event.get("name", "unknown")
+        tool_output = event.get("data", {}).get("output", "")
+
+        # 收集工具调用信息
+        tool_calls.append(
+            {
+                "name": tool_name,
+                "args": event.get("data", {}).get("input", {}),
+            }
+        )
+
+        return {
+            "type": "tool_result",
+            "content": {
+                "name": tool_name,
+                "result": str(tool_output)[:500],  # 限制长度
+            },
+            "session_id": session_id,
+            "done": False,
+        }
+
+    async def _store_memory_async(
+        self,
+        memory_instance,
+        input_text: str,
+        ai_responses: List[str],
+        tool_calls: List[Dict],
+    ):
+        """异步存储对话记忆"""
+        if memory_instance and ai_responses:
+            try:
+                await asyncio.to_thread(
+                    memory_instance.add_conversation_turn,
+                    user_input=input_text,
+                    agent_response=str(ai_responses[-1]) if ai_responses else "",
+                    tools_used=[tc["name"] for tc in tool_calls]
+                    if tool_calls
+                    else None,
+                )
+                print(
+                    f"记忆已存储，工具使用: {[tc['name'] for tc in tool_calls] if tool_calls else '无'}"
+                )
+            except Exception as e:
+                print(f"警告: 存储记忆失败: {e}")
+
+    def _create_complete_event(
+        self, session_id: Optional[str], ai_responses: List[str], tool_calls: List[Dict]
+    ) -> Dict[str, Any]:
+        """创建完成事件"""
+        return {
+            "type": "complete",
+            "content": {
+                "response": ai_responses[-1] if ai_responses else "未生成响应",
+                "tool_calls": tool_calls,
+            },
+            "session_id": session_id,
+            "done": True,
+        }
+
     async def stream(
         self,
         input_text: str,
@@ -245,79 +376,37 @@ class LeadAgent:
                 initial_state, config, version="v2"
             ):
                 event_type = event["event"]
+                print(f"处理事件: {event_type}")
 
                 # 处理 LLM 开始事件
-                if event_type == "on_chain_start" and event.get("name") == "agent":
-                    # 可以发送开始信号
-                    yield {
-                        "type": "start",
-                        "content": "开始处理",
-                        "session_id": session_id,
-                        "done": False,
-                    }
+                if event_type == "on_chain_start":
+                    result = self._handle_stream_start_event(event, session_id)
+                    if result:
+                        yield result
 
                 # 处理 LLM 流式令牌
                 elif event_type == "on_chat_model_stream":
-                    if "chunk" in event["data"]:
-                        chunk = event["data"]["chunk"]
-                        if hasattr(chunk, "content") and chunk.content:
-                            # 发送文本块
-                            yield {
-                                "type": "text",
-                                "content": chunk.content,
-                                "session_id": session_id,
-                                "done": False,
-                            }
+                    result = self._handle_llm_stream_event(event, session_id)
+                    if result:
+                        yield result
 
                 # 处理 LLM 结束事件
                 elif event_type == "on_chain_end" and event.get("name") == "agent":
-                    if "output" in event["data"]:
-                        output = event["data"]["output"]
-                        if isinstance(output, dict) and "messages" in output:
-                            # 提取 AI 消息
-                            messages = output["messages"]
-                            last_message = messages[-1] if messages else None
-                            if isinstance(last_message, AIMessage):
-                                ai_responses.append(last_message.content)
+                    self._handle_agent_end_event(event, ai_responses)
 
                 # 处理工具调用事件
                 elif event_type == "on_tool_start":
-                    tool_name = event.get("name", "unknown")
-                    tool_input = event.get("data", {}).get("input", {})
-
-                    yield {
-                        "type": "tool_call",
-                        "content": {
-                            "name": tool_name,
-                            "args": tool_input,
-                            "id": f"tool_call_{len(tool_calls)}",
-                        },
-                        "session_id": session_id,
-                        "done": False,
-                    }
+                    result = self._handle_tool_start_event(
+                        event, session_id, len(tool_calls)
+                    )
+                    if result:
+                        yield result
 
                 # 处理工具结果事件
                 elif event_type == "on_tool_end":
-                    tool_name = event.get("name", "unknown")
-                    tool_output = event.get("data", {}).get("output", "")
-
-                    yield {
-                        "type": "tool_result",
-                        "content": {
-                            "name": tool_name,
-                            "result": str(tool_output)[:500],  # 限制长度
-                        },
-                        "session_id": session_id,
-                        "done": False,
-                    }
-
-                    # 收集工具调用信息
-                    tool_calls.append(
-                        {
-                            "name": tool_name,
-                            "args": event.get("data", {}).get("input", {}),
-                        }
-                    )
+                    result = self._handle_tool_end_event(event, session_id, tool_calls)
+                    if result:
+                        yield result
 
                 # 收集最终状态
                 elif event_type == "on_chain_end" and event.get("name") == "__end__":
@@ -334,38 +423,18 @@ class LeadAgent:
             return
 
         # 存储对话记忆（如果启用）
-        if memory_instance and ai_responses:
-            try:
-                # 异步存储记忆（在线程池中执行同步操作）
-                await asyncio.to_thread(
-                    memory_instance.add_conversation_turn,
-                    user_input=input_text,
-                    agent_response=str(ai_responses[-1]) if ai_responses else "",
-                    tools_used=[tc["name"] for tc in tool_calls]
-                    if tool_calls
-                    else None,
-                )
-                print(
-                    f"记忆已存储，工具使用: {[tc['name'] for tc in tool_calls] if tool_calls else '无'}"
-                )
-            except Exception as e:
-                print(f"警告: 存储记忆失败: {e}")
+        await self._store_memory_async(
+            memory_instance, input_text, ai_responses, tool_calls
+        )
 
         # 发送完成事件
-        yield {
-            "type": "complete",
-            "content": {
-                "response": ai_responses[-1] if ai_responses else "未生成响应",
-                "tool_calls": tool_calls,
-            },
-            "session_id": session_id,
-            "done": True,
-        }
+        yield self._create_complete_event(session_id, ai_responses, tool_calls)
 
 
 def demo():
     """演示函数，测试 Agent 基本功能"""
     import os
+
     print("=== MiniFlow Agent 演示 ===\n")
     # 检查是否有真实的API密钥
     has_api_key = bool(os.getenv("DEEPSEEK_API_KEY"))
@@ -450,6 +519,7 @@ def demo():
 
             traceback.print_exc()
             has_api_key = False  # 强制回退到mock演示
+
 
 if __name__ == "__main__":
     demo()
