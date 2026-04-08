@@ -376,7 +376,7 @@ class LeadAgent:
                 initial_state, config, version="v2"
             ):
                 event_type = event["event"]
-                print(f"处理事件: {event_type}")
+                # print(f"处理事件: {event_type}")
 
                 # 处理 LLM 开始事件
                 if event_type == "on_chain_start":

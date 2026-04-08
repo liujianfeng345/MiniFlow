@@ -2,12 +2,16 @@
 
 import os
 import shutil
+import time
 from pathlib import Path
 from typing import Optional, Union
 from datetime import datetime, timedelta
 import uuid
 
 from backend.config.config import load_config
+
+# 全局变量，记录上次清理时间
+_last_cleanup_time = 0
 
 
 class LocalSandbox:
@@ -43,6 +47,16 @@ class LocalSandbox:
 
         print(f"沙箱已初始化，会话ID: {self.session_id}")
         print(f"工作目录: {self.session_dir}")
+
+        # 定期清理过期沙箱（每小时最多一次）
+        global _last_cleanup_time
+        current_time = time.time()
+        if current_time - _last_cleanup_time > 3600:  # 1小时
+            # 检查配置是否启用自动清理
+            auto_clean_hours = self.config.sandbox.local.get("auto_cleanup_hours", 24)
+            if auto_clean_hours > 0:
+                print(f"触发定期清理，auto_cleanup_hours={auto_clean_hours}")
+                self.cleanup_all(max_age_hours=auto_clean_hours)
 
     def _save_session_info(self):
         """保存会话信息到元数据文件"""
@@ -167,29 +181,48 @@ class LocalSandbox:
             if self.session_dir.exists():
                 shutil.rmtree(self.session_dir)
                 print(f"沙箱已强制清理: {self.session_id}")
-        elif max_age_hours:
+        elif max_age_hours is not None:
             # 基于年龄的清理
+            cleanup_hours = int(max_age_hours)
+            if cleanup_hours <= 0:
+                return
             last_accessed = datetime.fromisoformat(self.session_info["last_accessed"])
             age_hours = (datetime.now() - last_accessed).total_seconds() / 3600
 
-            if age_hours > max_age_hours:
+            if age_hours > cleanup_hours:
                 if self.session_dir.exists():
                     shutil.rmtree(self.session_dir)
                     print(f"沙箱已清理（年龄 {age_hours:.1f} 小时）: {self.session_id}")
 
     @classmethod
-    def cleanup_all(cls, max_age_hours: int = 24):
+    def cleanup_all(cls, max_age_hours: Optional[int] = None):
         """清理所有过期的沙箱
 
         Args:
-            max_age_hours: 最大年龄（小时）
+            max_age_hours: 最大年龄（小时），如果为None则从配置读取
         """
+        global _last_cleanup_time
+
+        # 确定清理小时数
+        if max_age_hours is None:
+            config = load_config()
+            max_age_hours = config.sandbox.local.get("auto_cleanup_hours", 24)
+
+        # 确保 max_age_hours 是整数
+        cleanup_hours = int(max_age_hours) if max_age_hours is not None else 24
+
+        # 如果 cleanup_hours 为0或负数，跳过清理
+        if cleanup_hours <= 0:
+            print(f"跳过清理，cleanup_hours={cleanup_hours}")
+            return
+
         config = load_config()
         workspace_root = Path(config.sandbox.workspace_root)
 
         if not workspace_root.exists():
             return
 
+        cleaned_count = 0
         for session_dir in workspace_root.iterdir():
             if session_dir.is_dir():
                 # 检查会话信息文件
@@ -207,9 +240,10 @@ class LocalSandbox:
                         age_hours = (
                             datetime.now() - last_accessed
                         ).total_seconds() / 3600
-
-                        if age_hours > max_age_hours:
+                        # print(f"会话 {session_dir.name} 年龄: {age_hours:.1f} 小时")
+                        if age_hours > cleanup_hours:
                             shutil.rmtree(session_dir)
+                            cleaned_count += 1
                             print(
                                 f"清理过期沙箱: {session_dir.name} (年龄 {age_hours:.1f} 小时)"
                             )
@@ -220,11 +254,19 @@ class LocalSandbox:
                     mtime = datetime.fromtimestamp(session_dir.stat().st_mtime)
                     age_hours = (datetime.now() - mtime).total_seconds() / 3600
 
-                    if age_hours > max_age_hours:
+                    if age_hours > cleanup_hours:
                         shutil.rmtree(session_dir)
+                        cleaned_count += 1
                         print(
                             f"清理无信息沙箱: {session_dir.name} (年龄 {age_hours:.1f} 小时)"
                         )
+
+        # 更新最后清理时间
+        _last_cleanup_time = time.time()
+        if cleaned_count > 0:
+            print(f"清理完成，共清理 {cleaned_count} 个沙箱目录")
+        else:
+            print("未发现过期的沙箱目录")
 
     def __enter__(self):
         """上下文管理器入口"""
@@ -234,6 +276,9 @@ class LocalSandbox:
         """上下文管理器出口"""
         # 可选：自动清理（基于配置）
         # 检查配置中是否有自动清理设置
+        print(
+            f"检查自动清理设置: {self.config.sandbox.local.get('auto_cleanup_hours')}"
+        )
         auto_clean = None
         if hasattr(self.config.sandbox, "local") and isinstance(
             self.config.sandbox.local, dict

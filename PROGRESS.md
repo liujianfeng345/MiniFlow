@@ -124,6 +124,7 @@
   - 性能优化：工具超时配置、生产部署优化
   - 更新 README.md 和安全文档，创建生产级 Docker 配置
   - 创建第6周学习笔记：[week6_testing_deployment_2026-04-08.md](docs/learning/week6_testing_deployment_2026-04-08.md)
+  - 添加沙箱自动清理配置说明（auto_cleanup_hours 字段）并创建学习笔记
 
 - **2026-04-07**: 增强第5周流式功能
   - 实现真正的流式响应，使用 LangGraph `astream_events` API

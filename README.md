@@ -211,6 +211,11 @@ llm:
 sandbox:
   mode: "local"               # local, docker, disabled
   workspace_root: "./workspace"
+  # 本地沙箱配置（仅当 mode: local 时生效）
+  local:
+    timeout_seconds: 30       # 命令执行超时时间
+    memory_limit_mb: 512      # 内存限制
+    auto_cleanup_hours: 24    # 自动清理小时数（可选，设置为0禁用）
 
 # 工具配置
 tools:

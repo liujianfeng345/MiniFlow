@@ -20,6 +20,7 @@ sandbox:
   local:
     timeout_seconds: 30
     memory_limit_mb: 512
+    auto_cleanup_hours: 24
   # Docker 沙箱设置
   docker:
     image: "python:3.12-slim"
