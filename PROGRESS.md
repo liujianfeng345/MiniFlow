@@ -129,6 +129,11 @@
   - 文档位置：[deployment-alibaba-cloud.md](docs/deployment-alibaba-cloud.md)
   - 包含成本估算、故障排查、监控维护等生产环境最佳实践
 
+- **2026-04-09**: 编写 Docker 实践深度解析学习笔记
+  - 分析 MiniFlow 项目中 Docker 容器化技术的实际应用
+  - 涵盖开发环境到生产部署的完整实践，包括安全设计、性能优化
+  - 文档位置：[docker_practices_in_miniflow_2026-04-09.md](docs/learning/docker_practices_in_miniflow_2026-04-09.md)
+
 - **2026-04-08**: 修复流式工具调用事件问题
   - 在 `lead_agent.py` 的 `stream` 函数中，`on_tool_end` 事件未触发，导致前端无法显示使用的工具
   - 问题原因：工具调用发生在 `tools` 节点内部，触发的是 `on_chain_end` 事件（`name="tools"`），而非 `on_tool_end` 事件
