@@ -26,7 +26,7 @@ class LeadAgent:
         self.config = load_config(config_path)
         self.llm = llm or create_llm(self.config.llm)
         self.tools: Sequence[BaseTool] = []
-        self._graph: CompiledStateGraph[StateT, ContextT, InputT, OutputT] = None
+        self._graph: Optional[Any] = None
         self.skill_loader: Optional[SkillLoader] = None
         self.skills_enabled: bool = self.config.skills.enabled
         self.memory_enabled: bool = self.config.memory.enabled
@@ -256,7 +256,7 @@ class LeadAgent:
         }
 
     def _handle_stream_start_event(
-        self, event: Dict[str, Any], session_id: Optional[str]
+        self, event: Any, session_id: Optional[str]
     ) -> Optional[Dict[str, Any]]:
         """处理流式处理的开始事件"""
         if event.get("name") == "agent":
@@ -269,13 +269,12 @@ class LeadAgent:
         return None
 
     def _handle_llm_stream_event(
-        self, event: Dict[str, Any], session_id: Optional[str]
+        self, event: Any, session_id: Optional[str]
     ) -> Optional[Dict[str, Any]]:
         """处理LLM流式令牌事件"""
         if "chunk" in event["data"]:
             chunk = event["data"]["chunk"]
             if hasattr(chunk, "content") and chunk.content:
-                # content可能是字符串或字符串列表，统一为字符串
                 content = chunk.content
                 if isinstance(content, list):
                     content = "".join(str(item) for item in content if item)
@@ -287,9 +286,7 @@ class LeadAgent:
                 }
         return None
 
-    def _handle_agent_end_event(
-        self, event: Dict[str, Any], ai_responses: List[str]
-    ) -> None:
+    def _handle_agent_end_event(self, event: Any, ai_responses: List[str]) -> None:
         """处理Agent结束事件，提取AI响应"""
         if "output" in event["data"]:
             output = event["data"]["output"]
@@ -297,7 +294,6 @@ class LeadAgent:
                 messages = output["messages"]
                 last_message = messages[-1] if messages else None
                 if isinstance(last_message, AIMessage):
-                    # 将AIMessage.content转换为字符串
                     content = last_message.content
                     if isinstance(content, list):
                         content = "".join(str(item) for item in content if item)
@@ -306,7 +302,7 @@ class LeadAgent:
                     ai_responses.append(content)
 
     def _handle_tool_start_event(
-        self, event: Dict[str, Any], session_id: Optional[str], tool_calls_count: int
+        self, event: Any, session_id: Optional[str], tool_calls_count: int
     ) -> Dict[str, Any]:
         """处理工具调用开始事件"""
         tool_name = event.get("name", "unknown")
@@ -324,13 +320,12 @@ class LeadAgent:
         }
 
     def _handle_tool_end_event(
-        self, event: Dict[str, Any], session_id: Optional[str], tool_calls: List[Dict]
+        self, event: Any, session_id: Optional[str], tool_calls: List[Dict]
     ) -> Dict[str, Any]:
         """处理工具调用结束事件，返回结果事件并收集工具调用信息"""
         tool_name = event.get("name", "unknown")
         tool_output = event.get("data", {}).get("output", "")
 
-        # 收集工具调用信息
         tool_calls.append(
             {
                 "name": tool_name,
@@ -342,7 +337,7 @@ class LeadAgent:
             "type": "tool_result",
             "content": {
                 "name": tool_name,
-                "result": str(tool_output)[:500],  # 限制长度
+                "result": str(tool_output)[:500],
             },
             "session_id": session_id,
             "done": False,
@@ -386,6 +381,150 @@ class LeadAgent:
             "done": True,
         }
 
+    def _handle_on_chain_start_event(
+        self, event: Any, session_id: Optional[str], tool_calls: List[Dict]
+    ):
+        """处理 on_chain_start 事件，生成需要发送的事件"""
+        name = event.get("name")
+
+        if name == "agent":
+            result = self._handle_stream_start_event(event, session_id)
+            if result:
+                yield result
+        elif name == "tools":
+            yield from self._handle_tools_chain_start(event, session_id, tool_calls)
+
+    def _handle_tools_chain_start(
+        self, event: Any, session_id: Optional[str], tool_calls: List[Dict]
+    ):
+        """处理 tools 链开始事件，为每个工具调用生成事件"""
+        input_state = event.get("data", {}).get("input", {})
+        messages = input_state.get("messages", [])
+        if not messages:
+            return
+
+        last_message = messages[-1]
+        tool_calls_list = getattr(last_message, "tool_calls", [])
+
+        for i, tool_call in enumerate(tool_calls_list):
+            tool_name = tool_call.get("name", "unknown")
+            tool_args = tool_call.get("args", {})
+
+            # 注意：这里不将工具调用添加到 tool_calls 列表
+            # 因为工具调用可能被记录多次（在 chain_start 和 tool_start 中）
+            # 实际的工具调用记录将在 tool_end 或 chain_end 中完成
+
+            yield {
+                "type": "tool_call",
+                "content": {
+                    "name": tool_name,
+                    "args": tool_args,
+                    "id": f"tool_call_{len(tool_calls) + i}",
+                },
+                "session_id": session_id,
+                "done": False,
+            }
+
+    def _handle_on_chain_end_event(
+        self,
+        event: Any,
+        session_id: Optional[str],
+        ai_responses: List[str],
+        tool_calls: List[Dict],
+    ):
+        """处理 on_chain_end 事件，生成需要发送的事件"""
+        name = event.get("name")
+
+        if name == "agent":
+            self._handle_agent_end_event(event, ai_responses)
+        elif name == "tools":
+            yield from self._handle_tools_chain_end(event, session_id, tool_calls)
+        elif name == "__end__":
+            # 最终状态已存储，不生成事件
+            pass
+
+    def _handle_tools_chain_end(
+        self, event: Any, session_id: Optional[str], tool_calls: List[Dict]
+    ):
+        """处理 tools 链结束事件，为每个工具结果生成事件"""
+        output_state = event.get("data", {}).get("output", {})
+        messages = output_state.get("messages", [])
+        if not messages:
+            return
+
+        # 查找所有 ToolMessage
+        tool_messages = [msg for msg in messages if hasattr(msg, "tool_call_id")]
+        if not tool_messages:
+            return
+
+        # 获取输入状态中的工具调用
+        input_state = event.get("data", {}).get("input", {})
+        input_messages = input_state.get("messages", [])
+        input_tool_calls = []
+        if input_messages:
+            last_input_message = input_messages[-1]
+            input_tool_calls = getattr(last_input_message, "tool_calls", [])
+
+        # 匹配工具调用和工具结果
+        for tool_message in tool_messages:
+            tool_name = getattr(tool_message, "name", "unknown")
+            tool_result = str(getattr(tool_message, "content", ""))
+
+            # 查找对应的工具调用参数
+            tool_args = {}
+            for tool_call in input_tool_calls:
+                if tool_call.get("name") == tool_name:
+                    tool_args = tool_call.get("args", {})
+                    break
+
+            # 收集工具调用信息（避免重复）
+            if not any(tc["name"] == tool_name for tc in tool_calls):
+                tool_calls.append(
+                    {
+                        "name": tool_name,
+                        "args": tool_args,
+                    }
+                )
+
+            yield {
+                "type": "tool_result",
+                "content": {
+                    "name": tool_name,
+                    "result": tool_result[:500],
+                },
+                "session_id": session_id,
+                "done": False,
+            }
+
+    def _process_stream_event(
+        self,
+        event: Any,
+        session_id: Optional[str],
+        ai_responses: List[str],
+        tool_calls: List[Dict],
+    ):
+        """处理单个流式事件，返回要发送的事件生成器"""
+        event_type = event["event"]
+
+        if event_type == "on_chain_start":
+            yield from self._handle_on_chain_start_event(event, session_id, tool_calls)
+        elif event_type == "on_chat_model_stream":
+            result = self._handle_llm_stream_event(event, session_id)
+            if result:
+                yield result
+        elif event_type == "on_chain_end":
+            yield from self._handle_on_chain_end_event(
+                event, session_id, ai_responses, tool_calls
+            )
+        elif event_type == "on_tool_start":
+            result = self._handle_tool_start_event(event, session_id, len(tool_calls))
+            if result:
+                yield result
+        elif event_type == "on_tool_end":
+            result = self._handle_tool_end_event(event, session_id, tool_calls)
+            if result:
+                yield result
+
     async def stream(
         self,
         input_text: str,
@@ -412,6 +551,9 @@ class LeadAgent:
         # 从初始状态中提取 memory_instance 用于后续存储
         memory_instance = initial_state["memory"]["instance"]
 
+        # 确保图已初始化
+        assert self._graph is not None, "图未初始化"
+
         # 配置
         config = RunnableConfig(recursion_limit=100)
 
@@ -428,115 +570,14 @@ class LeadAgent:
                 event_type = event["event"]
                 # print(f"处理事件: {event_type}")
 
-                # 处理 LLM 开始事件
-                if event_type == "on_chain_start":
-                    if event.get("name") == "agent":
-                        result = self._handle_stream_start_event(event, session_id)
-                        if result:
-                            yield result
-                    elif event.get("name") == "tools":
-                        # 处理所有工具调用，为每个工具调用生成 tool_call 事件
-                        input_state = event.get("data", {}).get("input", {})
-                        messages = input_state.get("messages", [])
-                        if messages:
-                            last_message = messages[-1]
-                            tool_calls_list = getattr(last_message, "tool_calls", [])
-                            for i, tool_call in enumerate(tool_calls_list):
-                                tool_name = tool_call.get("name", "unknown")
-                                tool_args = tool_call.get("args", {})
-                                yield {
-                                    "type": "tool_call",
-                                    "content": {
-                                        "name": tool_name,
-                                        "args": tool_args,
-                                        "id": f"tool_call_{len(tool_calls) + i}",
-                                    },
-                                    "session_id": session_id,
-                                    "done": False,
-                                }
+                # 使用统一的事件处理器
+                for result in self._process_stream_event(
+                    event, session_id, ai_responses, tool_calls
+                ):
+                    yield result
 
-                # 处理 LLM 流式令牌
-                elif event_type == "on_chat_model_stream":
-                    result = self._handle_llm_stream_event(event, session_id)
-                    if result:
-                        yield result
-
-                # 处理 LLM 结束事件
-                elif event_type == "on_chain_end":
-                    if event.get("name") == "agent":
-                        self._handle_agent_end_event(event, ai_responses)
-                    elif event.get("name") == "tools":
-                        # 处理所有工具结果，为每个工具结果生成 tool_result 事件
-                        output_state = event.get("data", {}).get("output", {})
-                        messages = output_state.get("messages", [])
-                        if not messages:
-                            continue
-
-                        # 查找所有 ToolMessage
-                        tool_messages = [
-                            msg for msg in messages if hasattr(msg, "tool_call_id")
-                        ]
-                        if not tool_messages:
-                            continue
-
-                        # 获取输入状态中的工具调用
-                        input_state = event.get("data", {}).get("input", {})
-                        input_messages = input_state.get("messages", [])
-                        input_tool_calls = []
-                        if input_messages:
-                            last_input_message = input_messages[-1]
-                            input_tool_calls = getattr(
-                                last_input_message, "tool_calls", []
-                            )
-
-                        # 匹配工具调用和工具结果
-                        for tool_message in tool_messages:
-                            tool_name = getattr(tool_message, "name", "unknown")
-                            tool_result = str(getattr(tool_message, "content", ""))
-
-                            # 查找对应的工具调用参数
-                            tool_args = {}
-                            for tool_call in input_tool_calls:
-                                if tool_call.get("name") == tool_name:
-                                    tool_args = tool_call.get("args", {})
-                                    break
-
-                            # 收集工具调用信息
-                            tool_calls.append(
-                                {
-                                    "name": tool_name,
-                                    "args": tool_args,
-                                }
-                            )
-
-                            yield {
-                                "type": "tool_result",
-                                "content": {
-                                    "name": tool_name,
-                                    "result": tool_result[:500],  # 限制长度
-                                },
-                                "session_id": session_id,
-                                "done": False,
-                            }
-
-                # 处理工具调用事件
-                elif event_type == "on_tool_start":
-                    result = self._handle_tool_start_event(
-                        event, session_id, len(tool_calls)
-                    )
-                    if result:
-                        yield result
-
-                # 处理工具结果事件
-                elif event_type == "on_tool_end":
-                    result = self._handle_tool_end_event(event, session_id, tool_calls)
-                    print(f"工具结果: {result}")
-                    print(f"tool_calls: {tool_calls}")
-                    if result:
-                        yield result
-
-                # 收集最终状态
-                elif event_type == "on_chain_end" and event.get("name") == "__end__":
+                # 单独处理 __end__ 事件收集最终状态
+                if event["event"] == "on_chain_end" and event.get("name") == "__end__":
                     final_state = event.get("data", {}).get("output", {})
 
         except Exception as e:
