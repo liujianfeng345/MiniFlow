@@ -1,4 +1,5 @@
 import asyncio
+import os
 from typing import Dict, Any, Literal, Sequence, Optional, List
 from langgraph.graph import StateGraph, END
 from langgraph.graph.state import CompiledStateGraph
@@ -93,6 +94,50 @@ class LeadAgent:
         """准备包含技能提示词的消息列表"""
         return self.skill_integrator.prepare_messages_with_skills(state)
 
+    def _add_file_context_to_messages(
+        self, state: AgentState, messages: List[BaseMessage]
+    ) -> List[BaseMessage]:
+        """添加工作空间文件上下文到消息列表"""
+        sandbox = state.get("sandbox")
+        if not sandbox:
+            return messages
+
+        try:
+            session_dir = sandbox.session_dir
+            if not session_dir.exists():
+                return messages
+
+            # 收集文件列表（递归）
+            file_list = []
+            for root, dirs, files in os.walk(session_dir):
+                # 相对路径
+                rel_root = os.path.relpath(root, session_dir)
+                if rel_root == ".":
+                    rel_root = ""
+                for file in files:
+                    file_path = os.path.join(rel_root, file) if rel_root else file
+                    full_path = os.path.join(root, file)
+                    # 获取文件大小
+                    size = os.path.getsize(full_path)
+                    file_list.append((file_path, size))
+
+            if not file_list:
+                return messages
+
+            # 构建文件列表文本
+            file_list_text = "工作空间文件列表:\n"
+            for i, (file_path, size) in enumerate(file_list, 1):
+                file_list_text += f"{i}. {file_path} ({size} 字节)\n"
+
+            # 添加为系统消息
+            from langchain_core.messages import SystemMessage
+
+            file_system_message = SystemMessage(content=file_list_text)
+            return [file_system_message] + messages
+        except Exception as e:
+            print(f"警告: 添加文件上下文失败: {e}")
+            return messages
+
     def _call_agent(self, state: AgentState) -> Dict[str, Any]:
         """调用 LLM Agent"""
         # 绑定工具到 LLM
@@ -101,6 +146,9 @@ class LeadAgent:
         # 准备消息（包含技能提示词）
         messages = state["messages"]
         enhanced_messages = self._prepare_messages_with_skills(state)
+
+        # 添加工作空间文件上下文
+        enhanced_messages = self._add_file_context_to_messages(state, enhanced_messages)
 
         # 添加记忆上下文（如果启用）
         if state["memory"].get("enabled") and state["memory"].get("instance"):

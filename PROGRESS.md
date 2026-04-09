@@ -118,6 +118,12 @@
 
 ### 变更记录
 
+- **2026-04-09**: 实现 TodoListMiddleware 功能
+  - 在 `lead_agent.py` 中添加 `_add_file_context_to_messages` 方法，自动扫描工作空间文件列表
+  - 解决用户上传单个文件后 AI 无法自动识别文件的问题
+  - 文件列表作为系统消息注入到 Agent 上下文，增强 AI 对工作空间的感知
+  - 创建学习笔记：[todo_list_middleware_2026-04-09.md](docs/learning/todo_list_middleware_2026-04-09.md)
+
 - **2026-04-08**: 修复流式工具调用事件问题
   - 在 `lead_agent.py` 的 `stream` 函数中，`on_tool_end` 事件未触发，导致前端无法显示使用的工具
   - 问题原因：工具调用发生在 `tools` 节点内部，触发的是 `on_chain_end` 事件（`name="tools"`），而非 `on_tool_end` 事件
