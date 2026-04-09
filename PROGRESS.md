@@ -124,6 +124,11 @@
   - 文件列表作为系统消息注入到 Agent 上下文，增强 AI 对工作空间的感知
   - 创建学习笔记：[todo_list_middleware_2026-04-09.md](docs/learning/todo_list_middleware_2026-04-09.md)
 
+- **2026-04-09**: 创建阿里云部署文档
+  - 编写完整的阿里云ECS部署指南，涵盖服务器准备、Docker部署、Nginx配置、SSL证书等
+  - 文档位置：[deployment-alibaba-cloud.md](docs/deployment-alibaba-cloud.md)
+  - 包含成本估算、故障排查、监控维护等生产环境最佳实践
+
 - **2026-04-08**: 修复流式工具调用事件问题
   - 在 `lead_agent.py` 的 `stream` 函数中，`on_tool_end` 事件未触发，导致前端无法显示使用的工具
   - 问题原因：工具调用发生在 `tools` 节点内部，触发的是 `on_chain_end` 事件（`name="tools"`），而非 `on_tool_end` 事件
