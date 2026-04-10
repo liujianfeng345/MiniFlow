@@ -17,6 +17,7 @@ from backend.agents.state_manager import StateManager
 from backend.agents.tool_handler import ToolHandler
 from backend.agents.skill_integration import SkillIntegrator
 from backend.agents.graph_builder import GraphBuilder
+from backend.agents.summary_middleware import SummaryMiddleware
 
 
 class LeadAgent:
@@ -30,6 +31,7 @@ class LeadAgent:
         self.skill_loader: Optional[SkillLoader] = None
         self.skills_enabled: bool = self.config.skills.enabled
         self.memory_enabled: bool = self.config.memory.enabled
+        self.session_states: Dict[str, AgentState] = {}
 
         # 初始化技能（如果启用）
         if self.skills_enabled:
@@ -50,6 +52,17 @@ class LeadAgent:
         )
         self.tool_handler = ToolHandler(self.tools)
         self.skill_integrator = SkillIntegrator(self.skill_loader, self.skills_enabled)
+
+        # 初始化总结中间件
+        self.summary_middleware = SummaryMiddleware(
+            llm=self.llm,
+            max_messages=self.config.summary.max_messages,
+            max_tokens=self.config.summary.max_tokens,
+            summary_model=self.config.summary.summary_model,
+            summary_temperature=self.config.summary.summary_temperature,
+            token_count_model=self.config.summary.token_count_model,
+        )
+        self.summary_enabled = self.config.summary.enabled
 
         self._build_graph()
 
@@ -89,6 +102,41 @@ class LeadAgent:
             call_agent=self._call_agent,
             call_tools=self._call_tools,
         )
+
+    def _get_or_create_state(
+        self,
+        input_text: str,
+        session_id: Optional[str] = None,
+        skill_selection: Optional[str] = None,
+    ) -> AgentState:
+        """获取或创建会话状态，维护跨调用对话历史"""
+        if not session_id:
+            # 如果没有 session_id，总是创建新状态
+            return self.state_manager.create_initial_state(
+                input_text, session_id, skill_selection, tools=self.tools
+            )
+
+        # 检查是否有现有状态
+        if session_id in self.session_states:
+            existing_state = self.session_states[session_id]
+            # 创建新状态副本，避免修改原始状态
+            new_state = existing_state.copy()
+            # 将新用户消息添加到历史中
+            from langchain_core.messages import HumanMessage
+
+            new_state["messages"].append(HumanMessage(content=input_text))
+            # 更新上下文中的 skill_selection（如果提供）
+            if skill_selection and "context" in new_state:
+                new_state["context"]["skill_selection"] = skill_selection
+            return new_state
+        else:
+            # 创建新状态
+            new_state = self.state_manager.create_initial_state(
+                input_text, session_id, skill_selection, tools=self.tools
+            )
+            # 存储初始状态（不包含用户消息？create_initial_state 已经包含）
+            self.session_states[session_id] = new_state
+            return new_state
 
     def _prepare_messages_with_skills(self, state: AgentState) -> List[BaseMessage]:
         """准备包含技能提示词的消息列表"""
@@ -140,6 +188,13 @@ class LeadAgent:
 
     def _call_agent(self, state: AgentState) -> Dict[str, Any]:
         """调用 LLM Agent"""
+        # 检查并执行对话总结（防止上下文窗口溢出）
+        if self.summary_enabled:
+            summarized_state = self.summary_middleware.maybe_summarize(state)
+            if summarized_state is not state:
+                state = summarized_state
+                print("对话历史已总结优化")
+
         # 绑定工具到 LLM
         llm_with_tools = self.llm.bind_tools(self.tools)
 
@@ -168,6 +223,7 @@ class LeadAgent:
                         # 将记忆作为系统消息添加到消息列表开头
                         from langchain_core.messages import SystemMessage
 
+                        # print("memory_text", memory_text)
                         enhanced_messages = [
                             SystemMessage(content=memory_text)
                         ] + enhanced_messages
@@ -200,10 +256,9 @@ class LeadAgent:
         skill_selection: Optional[str] = None,
     ) -> Dict[str, Any]:
         """调用 Agent 处理用户输入"""
-        # INVOKE_INIT_START
-        # 使用统一的初始状态创建方法
-        initial_state = self.state_manager.create_initial_state(
-            input_text, session_id, skill_selection, tools=self.tools
+        # 获取或创建会话状态（包含历史消息）
+        initial_state = self._get_or_create_state(
+            input_text, session_id, skill_selection
         )
 
         # 从初始状态中提取 memory_instance 用于后续存储
@@ -213,6 +268,10 @@ class LeadAgent:
         assert self._graph is not None, "图未初始化"
         config = RunnableConfig(recursion_limit=100)
         final_state = self._graph.invoke(initial_state, config)
+
+        # 更新会话状态（如果存在 session_id）
+        if session_id:
+            self.session_states[session_id] = final_state
 
         # 提取最终响应
         final_messages = final_state["messages"]
@@ -542,10 +601,9 @@ class LeadAgent:
             "done": bool
         }
         """
-        # STREAM_INIT_START
-        # 使用统一的初始状态创建方法
-        initial_state = self.state_manager.create_initial_state(
-            input_text, session_id, skill_selection, tools=self.tools
+        # 获取或创建会话状态（包含历史消息）
+        initial_state = self._get_or_create_state(
+            input_text, session_id, skill_selection
         )
 
         # 从初始状态中提取 memory_instance 用于后续存储
@@ -577,8 +635,11 @@ class LeadAgent:
                     yield result
 
                 # 单独处理 __end__ 事件收集最终状态
-                if event["event"] == "on_chain_end" and event.get("name") == "__end__":
+                if event["event"] == "on_chain_end":
                     final_state = event.get("data", {}).get("output", {})
+                    # 更新会话状态（如果存在 session_id）
+                    if session_id:
+                        self.session_states[session_id] = final_state
 
         except Exception as e:
             print(f"流式处理出错: {e}")

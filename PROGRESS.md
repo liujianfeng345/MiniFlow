@@ -105,7 +105,7 @@
 - **总任务数**: 22
 - **已完成任务**: 22
 - **待完成任务**: 0
-- **最后更新**: 2026-04-08（第6周全部任务完成）
+- **最后更新**: 2026-04-10（对话总结中间件增强）
 
 ## 备注
 
@@ -124,6 +124,13 @@
   - 文件列表作为系统消息注入到 Agent 上下文，增强 AI 对工作空间的感知
   - 创建学习笔记：[todo_list_middleware_2026-04-09.md](docs/learning/todo_list_middleware_2026-04-09.md)
 
+- **2026-04-09**: 实现对话总结中间件
+  - 添加 `SummaryMiddleware` 类，防止长对话超出 LLM 上下文窗口
+  - 实现消息数量触发机制和智能对话总结
+  - 集成到 LangGraph 工作流，自动优化对话历史
+  - 添加配置文件支持，可配置触发阈值和总结参数
+  - 文档位置：[summary_middleware_2026-04-09.md](docs/learning/summary_middleware_2026-04-09.md)
+
 - **2026-04-09**: 创建阿里云部署文档
   - 编写完整的阿里云ECS部署指南，涵盖服务器准备、Docker部署、Nginx配置、SSL证书等
   - 文档位置：[deployment-alibaba-cloud.md](docs/deployment-alibaba-cloud.md)
@@ -134,6 +141,16 @@
   - 涵盖开发环境到生产部署的完整实践，包括安全设计、性能优化
   - 文档位置：[docker_practices_in_miniflow_2026-04-09.md](docs/learning/docker_practices_in_miniflow_2026-04-09.md)
 
+- **2026-04-10**: 完善对话总结中间件，增加令牌计数功能，修复类型错误
+  - 在 SummaryMiddleware 中实现基于 tiktoken 的精确令牌计数功能
+  - 修复 llm_factory.py 中的类型错误（SecretStr API 密钥处理）
+  - 修复 skill_integration.py 中的类型错误（空值检查）
+  - 修复 graph_builder.py 中的类型错误（LangGraph 节点类型注解）
+  - 为 SummaryMiddleware 添加完整单元测试（13 个测试用例全部通过）
+  - 添加配置项 token_count_model，支持自定义令牌计数编码模型
+  - 更新配置文件和文档，确保令牌计数功能可配置化
+  - 学习笔记：[summary_middleware_enhancement_2026-04-10.md](docs/learning/summary_middleware_enhancement_2026-04-10.md)
+
 - **2026-04-08**: 修复流式工具调用事件问题
   - 在 `lead_agent.py` 的 `stream` 函数中，`on_tool_end` 事件未触发，导致前端无法显示使用的工具
   - 问题原因：工具调用发生在 `tools` 节点内部，触发的是 `on_chain_end` 事件（`name="tools"`），而非 `on_tool_end` 事件
@@ -141,13 +158,21 @@
   - 移除未使用的辅助函数，保持代码简洁
   - 创建学习笔记：[tool_event_fix_2026-04-08.md](docs/learning/tool_event_fix_2026-04-08.md)
 
-- **2026-04-08**: 完成第6周：测试、优化与部署
+ - **2026-04-08**: 完成第6周：测试、优化与部署
   - 编写全面的 pytest 单元测试（tools, sandbox, memory 模块）
   - 实施安全加固：命令黑名单、路径沙箱增强
   - 性能优化：工具超时配置、生产部署优化
   - 更新 README.md 和安全文档，创建生产级 Docker 配置
   - 创建第6周学习笔记：[week6_testing_deployment_2026-04-08.md](docs/learning/week6_testing_deployment_2026-04-08.md)
   - 添加沙箱自动清理配置说明（auto_cleanup_hours 字段）并创建学习笔记
+
+ - **2026-04-10**: 修复对话总结中间件会话状态管理问题
+  - 问题：summary_middleware.py 第124行每次打印的结果都是1，内容都是当次提问的问题，总结中间件没有起到作用
+  - 原因：LeadAgent 未跨调用维护会话状态，每次 invoke 都创建新的初始状态，导致消息历史丢失
+  - 解决方案：在 LeadAgent 中添加 session_states 字典，按 session_id 缓存状态，跨调用维护完整的消息历史
+  - 修改 _get_or_create_state 方法复用已有状态，确保总结中间件能看到完整的对话历史
+  - 更新 invoke 和 stream 方法，在调用图后持久化状态
+  - 创建学习笔记：[session_state_fix_2026-04-10.md](docs/learning/session_state_fix_2026-04-10.md)
 
 - **2026-04-07**: 增强第5周流式功能
   - 实现真正的流式响应，使用 LangGraph `astream_events` API

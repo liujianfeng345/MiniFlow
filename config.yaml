@@ -57,6 +57,16 @@ memory:
   embedding_model: "text-embedding-3-small"
   top_k: 5
 
+# 对话总结配置
+summary:
+  enabled: true
+  max_messages: 5
+  max_tokens: null
+  keep_recent_messages: 2
+  summary_model: null  # 使用主LLM如果为null
+  summary_temperature: 0.1
+  token_count_model: "gpt-3.5-turbo"
+
 # 技能配置
 skills:
   enabled: true

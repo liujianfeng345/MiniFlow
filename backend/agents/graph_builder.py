@@ -40,8 +40,8 @@ class GraphBuilder:
         builder = StateGraph(AgentState)
 
         # 添加节点
-        builder.add_node("agent", call_agent)
-        builder.add_node("tools", call_tools)
+        builder.add_node("agent", call_agent)  # type: ignore
+        builder.add_node("tools", call_tools)  # type: ignore
 
         # 设置入口点
         builder.set_entry_point("agent")

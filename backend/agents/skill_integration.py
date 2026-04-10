@@ -33,14 +33,18 @@ class SkillIntegrator:
         skill_prompts_text = self._build_skill_prompts(skills_to_use)
 
         # 创建技能系统消息
-        skill_system_content = self._create_skill_system_content(skill_selection, skills_to_use, skill_prompts_text)
+        skill_system_content = self._create_skill_system_content(
+            skill_selection, skills_to_use, skill_prompts_text
+        )
         skill_system_message = SystemMessage(content=skill_system_content)
 
         # 总是在消息列表开头添加技能系统消息
         # 这样确保技能信息总是可用
         return [skill_system_message] + messages
 
-    def _determine_skills_to_use(self, skill_selection: Optional[str], messages: List[BaseMessage]) -> List[Any]:
+    def _determine_skills_to_use(
+        self, skill_selection: Optional[str], messages: List[BaseMessage]
+    ) -> List[Any]:
         """确定要使用的技能列表"""
         if skill_selection == "auto":
             return self._auto_select_skill(messages)
@@ -51,6 +55,8 @@ class SkillIntegrator:
 
     def _auto_select_skill(self, messages: List[BaseMessage]) -> List[Any]:
         """自动选择最匹配的技能"""
+        if self.skill_loader is None:
+            return []
         user_input_text = self._extract_user_input_text(messages)
         if not user_input_text:
             return []
@@ -87,17 +93,21 @@ class SkillIntegrator:
                 text_parts.append(item["text"])
             elif isinstance(item, dict) and "content" in item:
                 text_parts.append(item["content"])
-        
+
         return " ".join(text_parts) if text_parts else ""
 
     def _select_specified_skill(self, skill_selection: str) -> List[Any]:
         """选择指定的技能"""
+        if self.skill_loader is None:
+            return []
         skill = self.skill_loader.get_skill(skill_selection)
         return [skill] if skill else []
 
     def _use_all_skills(self) -> List[Any]:
         """使用所有技能"""
-        return list(self.skill_loader.skills.values())
+        if self.skill_loader is None:
+            return []
+        return list(self.skill_loader.skills.values())  # type: ignore
 
     def _build_skill_prompts(self, skills_to_use: List[Any]) -> str:
         """构建技能提示词文本"""
@@ -112,7 +122,12 @@ class SkillIntegrator:
 
         return "\n".join(skill_prompts)
 
-    def _create_skill_system_content(self, skill_selection: Optional[str], skills_to_use: List[Any], skill_prompts_text: str) -> str:
+    def _create_skill_system_content(
+        self,
+        skill_selection: Optional[str],
+        skills_to_use: List[Any],
+        skill_prompts_text: str,
+    ) -> str:
         """创建技能系统消息内容"""
         if skill_selection == "auto" and skills_to_use:
             skill_name = skills_to_use[0].name

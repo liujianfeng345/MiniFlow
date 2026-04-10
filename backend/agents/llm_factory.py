@@ -2,6 +2,7 @@ from typing import Optional
 from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
+from pydantic import SecretStr
 from backend.config.config import LLMConfig
 import logging
 
@@ -22,17 +23,18 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
         # OpenAI 兼容接口
         return ChatOpenAI(
             model=config.model,
-            api_key=api_key,
+            api_key=SecretStr(api_key) if api_key else None,
             base_url=base_url,
             temperature=config.temperature,
+            max_tokens=config.max_tokens,  # type: ignore
             timeout=120,
             max_retries=3,
         )
     elif provider == "anthropic":
         # Anthropic Claude
         return ChatAnthropic(
-            model=config.model,
-            api_key=api_key,
+            model_name=config.model,
+            api_key=SecretStr(api_key) if api_key else None,  # type: ignore
             temperature=config.temperature,
             timeout=120,
             max_retries=3,
@@ -42,9 +44,10 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
         # DeepSeek 使用 OpenAI 兼容接口
         return ChatOpenAI(
             model=config.model,
-            api_key=api_key,
+            api_key=SecretStr(api_key) if api_key else None,
             base_url=base_url or "https://api.deepseek.com/v1",
             temperature=config.temperature,
+            max_tokens=config.max_tokens,  # type: ignore
             timeout=240,
             max_retries=3,
         )
@@ -54,10 +57,11 @@ def create_llm(config: LLMConfig) -> BaseChatModel:
 
         return AzureChatOpenAI(
             azure_deployment=config.model,
-            api_key=api_key,
+            api_key=SecretStr(api_key) if api_key else None,
             azure_endpoint=base_url,
             api_version="2024-02-15-preview",
             temperature=config.temperature,
+            max_tokens=config.max_tokens,  # type: ignore
             timeout=120,
             max_retries=3,
         )

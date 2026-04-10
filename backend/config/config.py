@@ -35,6 +35,16 @@ class MemoryConfig(BaseModel):
     top_k: int = 5
 
 
+class SummaryConfig(BaseModel):
+    enabled: bool = True
+    max_messages: int = 20
+    max_tokens: Optional[int] = None
+    keep_recent_messages: int = 10
+    summary_model: Optional[str] = None
+    summary_temperature: float = 0.1
+    token_count_model: str = "gpt-3.5-turbo"
+
+
 class SkillsConfig(BaseModel):
     enabled: bool = True
     skills_dir: str = "./skills"
@@ -60,6 +70,7 @@ class Config(BaseModel):
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    summary: SummaryConfig = Field(default_factory=SummaryConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     api: APIConfig = Field(default_factory=APIConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
